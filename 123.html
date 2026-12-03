@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>北方市场二部 · 在营业快闪店经营分析与查询系统</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (xlsx) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Supabase JS v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: #f3f5f9;
+      color: #1e293b;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .sticky-col-check { position: sticky; left: 0; z-index: 10; background: inherit; width: 42px; min-width: 42px; }
+    .sticky-col-1 { position: sticky; left: 0; z-index: 10; background: inherit; }
+    .sticky-col-2 { position: sticky; left: 82px; z-index: 10; background: inherit; }
+    body.admin-mode .sticky-col-1 { left: 42px; }
+    body.admin-mode .sticky-col-2 { left: 124px; }
+    thead .sticky-col-check, thead .sticky-col-1, thead .sticky-col-2 { z-index: 20; background-color: #f8fafc; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="bg-blue-600 p-2 rounded-lg">
+          <i data-lucide="store" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2">
+            北方市场二部 · 在营业快闪店经营看板
+            <span class="hidden md:inline-block text-xs font-normal bg-slate-800 text-blue-300 px-2 py-0.5 rounded border border-slate-700">内部查询分析版</span>
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block" id="dataTimestamp">云端同步模式：未配置云端连接（当前使用本地演示缓存）</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- Export Button -->
+        <button onclick="exportFilteredExcel()" class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm px-3 py-1.5 rounded-lg border border-slate-700 transition">
+          <i data-lucide="download" class="w-4 h-4 text-emerald-400"></i>
+          <span>导出当前结果</span>
+        </button>
+
+        <!-- Admin Mode Toggle -->
+        <div id="adminControls" class="flex items-center gap-2">
+          <button id="btnAdminLogin" onclick="openLoginModal()" class="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-medium px-3.5 py-1.5 rounded-lg shadow transition">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            <span>管理员后台</span>
+          </button>
+
+          <div id="adminActiveBar" class="hidden flex items-center gap-2">
+            <button onclick="openImportModal()" class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg shadow transition">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>导入Excel更新</span>
+            </button>
+            <button onclick="openEditModal(null)" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg shadow transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>新增门店</span>
+            </button>
+            <button id="btnBatchDelete" onclick="batchDeleteSelected()" disabled class="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg shadow transition">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <span id="batchDeleteLabel">批量删除</span>
+            </button>
+            <button onclick="resetDefaultData()" title="恢复初始Excel内置数据" class="flex items-center gap-1 bg-slate-800 hover:bg-rose-900/60 text-slate-300 hover:text-rose-200 text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 transition">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span class="hidden lg:inline">恢复默认</span>
+            </button>
+            <button onclick="openCloudConfigModal()" class="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white text-xs sm:text-sm font-medium px-3 py-1.5 rounded-lg shadow transition">
+              <i data-lucide="cloud" class="w-4 h-4"></i>
+              <span>云端配置</span>
+            </button>
+            <button onclick="logoutAdmin()" class="flex items-center gap-1 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs px-2.5 py-1.5 rounded-lg transition">
+              <span>退出管理</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Filter & Search Bar -->
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200/80 p-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <!-- Keyword Search -->
+        <div class="lg:col-span-4">
+          <label class="block text-xs font-medium text-slate-500 mb-1">关键词检索（子店代码 / 子店名称 / 母店）</label>
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+            <input type="text" id="filterKeyword" oninput="applyFilters()" placeholder="输入如：FBM7、万达、太原、郑州..."
+              class="w-full pl-9 pr-8 py-1.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition" />
+            <button onclick="document.getElementById('filterKeyword').value=''; applyFilters();" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dept Filter -->
+        <div class="lg:col-span-2">
+          <label class="block text-xs font-medium text-slate-500 mb-1">营业部</label>
+          <select id="filterDept" onchange="onDeptChange()" class="w-full py-1.5 px-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">全部营业部</option>
+          </select>
+        </div>
+
+        <!-- Manager Filter -->
+        <div class="lg:col-span-2">
+          <label class="block text-xs font-medium text-slate-500 mb-1">营业主管</label>
+          <select id="filterManager" onchange="applyFilters()" class="w-full py-1.5 px-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">全部主管</option>
+          </select>
+        </div>
+
+        <!-- Location Type & Grade -->
+        <div class="lg:col-span-2 grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-medium text-slate-500 mb-1">场内/场外</label>
+            <select id="filterLocation" onchange="applyFilters()" class="w-full py-1.5 px-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">全部</option>
+              <option value="场内">场内</option>
+              <option value="场外">场外</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-500 mb-1">门店等级</label>
+            <select id="filterGrade" onchange="applyFilters()" class="w-full py-1.5 px-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">全部</option>
+              <option value="A">A级</option>
+              <option value="B">B级</option>
+              <option value="C">C级</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Status & Reset -->
+        <div class="lg:col-span-2 flex items-end gap-2">
+          <div class="flex-1">
+            <label class="block text-xs font-medium text-slate-500 mb-1">盈亏 / 续签</label>
+            <select id="filterStatus" onchange="applyFilters()" class="w-full py-1.5 px-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">全部状态</option>
+              <option value="profit">日均达盈亏线</option>
+              <option value="loss">日均低于盈亏线</option>
+              <option value="highCost">费用占比 > 50%</option>
+              <option value="renewYes">计划续签 (是)</option>
+              <option value="renewNo">不续签 (否)</option>
+              <option value="imgPass">符合形象要求</option>
+              <option value="imgFail">待整改/未验收</option>
+            </select>
+          </div>
+          <button onclick="resetAllFilters()" title="重置所有筛选" class="px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg border border-slate-300 transition shrink-0">
+            重置
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+          <span>筛选门店总数</span>
+          <span class="p-1.5 bg-blue-50 text-blue-600 rounded-lg"><i data-lucide="store" class="w-4 h-4"></i></span>
+        </div>
+        <div class="text-2xl font-bold text-slate-800" id="kpiStoreCount">0 家</div>
+        <div class="text-xs text-slate-500 mt-1.5 flex items-center gap-2" id="kpiGradeDist">
+          A: 0 · B: 0 · C: 0
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+          <span>本期累计销售额</span>
+          <span class="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg"><i data-lucide="trending-up" class="w-4 h-4"></i></span>
+        </div>
+        <div class="text-2xl font-bold text-slate-800" id="kpiTotalSales">¥0</div>
+        <div class="text-xs text-slate-500 mt-1.5" id="kpiAvgDailySales">单店平均日销：¥0</div>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+          <span>本期累计总费用</span>
+          <span class="p-1.5 bg-amber-50 text-amber-600 rounded-lg"><i data-lucide="wallet" class="w-4 h-4"></i></span>
+        </div>
+        <div class="text-2xl font-bold text-slate-800" id="kpiTotalCost">¥0</div>
+        <div class="text-xs text-slate-500 mt-1.5" id="kpiRentShare">其中租金占比：0%</div>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+          <span>加权综合费用占比</span>
+          <span class="p-1.5 bg-purple-50 text-purple-600 rounded-lg"><i data-lucide="percent" class="w-4 h-4"></i></span>
+        </div>
+        <div class="text-2xl font-bold text-slate-800" id="kpiOverallRatio">0.0%</div>
+        <div class="text-xs text-slate-500 mt-1.5" id="kpiHighCostCount">高费率(>50%)门店：0 家</div>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80 col-span-2 md:col-span-1">
+        <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+          <span>日均盈亏达标率</span>
+          <span class="p-1.5 bg-rose-50 text-rose-600 rounded-lg"><i data-lucide="target" class="w-4 h-4"></i></span>
+        </div>
+        <div class="text-2xl font-bold text-slate-800" id="kpiProfitRate">0.0%</div>
+        <div class="text-xs text-slate-500 mt-1.5" id="kpiRenewCount">计划续签门店：0 家</div>
+      </div>
+    </section>
+
+    <!-- Charts Grid (2x2) -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- Chart 1: Expense Structure -->
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">费用构成拆解（累计金额与占比）</h3>
+            <p class="text-xs text-slate-400">基于当前筛选门店的 6 项明细费用汇总</p>
+          </div>
+        </div>
+        <div class="h-64 relative">
+          <canvas id="chartExpense"></canvas>
+        </div>
+      </div>
+
+      <!-- Chart 2: Manager / Dept Performance -->
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">各营业主管销售额与平均费用占比对比</h3>
+            <p class="text-xs text-slate-400">柱状为累计销售(万元)，折线为综合费用占比(%)</p>
+          </div>
+        </div>
+        <div class="h-64 relative">
+          <canvas id="chartManager"></canvas>
+        </div>
+      </div>
+
+      <!-- Chart 3: Scatter Plot (Daily Sales vs Cost Ratio) -->
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">单店效能矩阵（日均销售 vs 费用占比）</h3>
+            <p class="text-xs text-slate-400">悬停圆点查看具体子店；右下角为高销低费优质店</p>
+          </div>
+        </div>
+        <div class="h-64 relative">
+          <canvas id="chartScatter"></canvas>
+        </div>
+      </div>
+
+      <!-- Chart 4: Grade & Renewal / Expiration -->
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800">门店等级与到期月份分布</h3>
+            <p class="text-xs text-slate-400">按本期结束日期统计即将到期快闪店数量（辅助续签决策）</p>
+          </div>
+        </div>
+        <div class="h-64 relative">
+          <canvas id="chartTimeline"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Data Table Section -->
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h3 class="text-sm font-bold text-slate-800">快闪店明细台账</h3>
+          <span id="tableCountBadge" class="text-xs bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full">共 89 条</span>
+          <span id="adminSelectionBar" class="hidden inline-flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs px-2.5 py-0.5 rounded-full">
+            <span>已选 <strong id="selectedCountText">0</strong> 项</span>
+            <button onclick="selectAllFiltered()" class="underline hover:text-rose-900 font-medium">全选当前筛选</button>
+            <button onclick="clearSelection()" class="underline hover:text-rose-900">取消全选</button>
+          </span>
+          <span class="text-xs text-slate-400 hidden sm:inline">（点击表头可排序，点击任意行查看费用明细卡片）</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-slate-500">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>费用占比&gt;50%</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>日均达盈亏线</span>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto max-h-[580px]">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm whitespace-nowrap">
+          <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0 z-20">
+            <tr>
+              <th class="py-2.5 px-3 sticky-col-check text-center border-r border-slate-200/60 admin-col hidden">
+                <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)" title="全选/取消全选当前列表" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+              </th>
+              <th class="py-2.5 px-3 sticky-col-1 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100" onclick="sortBy('storeCode')">子店代码 ↕</th>
+              <th class="py-2.5 px-3 sticky-col-2 border-r border-slate-200/60 cursor-pointer hover:bg-slate-100" onclick="sortBy('storeName')">子店名称 ↕</th>
+              <th class="py-2.5 px-3 cursor-pointer hover:bg-slate-100" onclick="sortBy('dept')">营业部 ↕</th>
+              <th class="py-2.5 px-3 cursor-pointer hover:bg-slate-100" onclick="sortBy('manager')">主管 ↕</th>
+              <th class="py-2.5 px-3">场内/外</th>
+              <th class="py-2.5 px-3 cursor-pointer hover:bg-slate-100" onclick="sortBy('grade')">等级 ↕</th>
+              <th class="py-2.5 px-3 cursor-pointer hover:bg-slate-100" onclick="sortBy('endDate')">结束日期 ↕</th>
+              <th class="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-100" onclick="sortBy('days')">天数 ↕</th>
+              <th class="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-100" onclick="sortBy('dailySales')">日均销售 ↕</th>
+              <th class="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-100" onclick="sortBy('breakevenDaily')">日均盈利线 ↕</th>
+              <th class="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-100" onclick="sortBy('totalSales')">本期销售 ↕</th>
+              <th class="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-100" onclick="sortBy('totalCost')">本期总费用 ↕</th>
+              <th class="py-2.5 px-3 text-right cursor-pointer hover:bg-slate-100" onclick="sortBy('costRatio')">费用占比 ↕</th>
+              <th class="py-2.5 px-3 text-center">续签</th>
+              <th class="py-2.5 px-3 text-center">形象验收</th>
+              <th class="py-2.5 px-3 text-center admin-col hidden">操作</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-100 bg-white">
+            <!-- Rows injected via JS -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Store Detail Drawer Modal -->
+  <div id="detailModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden flex justify-end" onclick="if(event.target===this) closeDetailModal()">
+    <div class="bg-white w-full max-w-lg h-full shadow-2xl overflow-y-auto p-6 flex flex-col justify-between animate-fade-in">
+      <div id="detailContent"></div>
+      <div class="pt-4 border-t border-slate-200 flex justify-end gap-2 mt-6">
+        <button id="detailEditBtn" class="hidden px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-500">编辑此门店</button>
+        <button onclick="closeDetailModal()" class="px-4 py-2 bg-slate-100 text-slate-700 text-sm rounded-lg hover:bg-slate-200">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div id="loginModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden flex items-center justify-center p-4" onclick="if(event.target===this) closeLoginModal()">
+    <div class="bg-white rounded-xl max-w-sm w-full p-6 shadow-xl">
+      <div class="flex items-center gap-2.5 mb-4">
+        <div class="p-2 bg-blue-100 text-blue-600 rounded-lg"><i data-lucide="lock" class="w-5 h-5"></i></div>
+        <div>
+          <h3 class="text-base font-bold text-slate-800">管理员身份验证</h3>
+          <p class="text-xs text-slate-500">登录后可导入 Excel 批量更新或修改单店数据</p>
+        </div>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">管理员密码（演示默认：<code class="bg-slate-100 px-1 rounded text-blue-600">admin123</code>）</label>
+          <input type="password" id="adminPasswordInput" onkeydown="if(event.key==='Enter') verifyAdminLogin()" placeholder="请输入管理员密码"
+            class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <p id="loginError" class="text-xs text-rose-600 hidden">密码错误，请重试（默认密码：admin123）</p>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="closeLoginModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">取消</button>
+          <button onclick="verifyAdminLogin()" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg">确认登录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Excel Import Modal -->
+  <div id="importModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden flex items-center justify-center p-4" onclick="if(event.target===this) closeImportModal()">
+    <div class="bg-white rounded-xl max-w-xl w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i>
+          <h3 class="text-base font-bold text-slate-800">导入 Excel 台账批量更新</h3>
+        </div>
+        <button onclick="closeImportModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl p-6 text-center hover:border-blue-400 transition cursor-pointer" onclick="document.getElementById('excelFileInput').click()">
+        <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelUpload(event)" />
+        <i data-lucide="upload-cloud" class="w-10 h-10 text-blue-500 mx-auto mb-2"></i>
+        <p class="text-sm font-medium text-slate-700">点击选择或拖拽《在营业快闪店费用》Excel 文件至此</p>
+        <p class="text-xs text-slate-400 mt-1">自动识别“子店代码”作为主键，支持增量合并或全量覆盖</p>
+      </div>
+
+      <div class="flex items-center gap-4 text-xs text-slate-600 bg-blue-50/70 p-3 rounded-lg border border-blue-100">
+        <span class="font-semibold text-blue-800">更新模式：</span>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="importMode" value="upsert" checked class="text-blue-600" />
+          <span>智能合并（相同子店代码覆盖更新，新子店追加）</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="importMode" value="replace" class="text-blue-600" />
+          <span>全量替换（清空旧表以新表格为准）</span>
+        </label>
+      </div>
+
+      <div id="importPreviewBox" class="hidden bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs text-emerald-800 space-y-1"></div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeImportModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">取消</button>
+        <button id="btnConfirmImport" disabled onclick="confirmExcelImport()" class="px-4 py-2 text-sm bg-emerald-600 disabled:bg-slate-300 hover:bg-emerald-500 text-white font-medium rounded-lg transition">
+          确认写入并刷新看板
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Store Modal -->
+  <div id="editModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden flex items-center justify-center p-4" onclick="if(event.target===this) closeEditModal()">
+    <div class="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <h3 class="text-base font-bold text-slate-800" id="editModalTitle">编辑门店数据</h3>
+        <button onclick="closeEditModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="storeForm" onsubmit="saveStoreForm(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <input type="hidden" id="editOriginalCode" />
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">子店代码 *</label>
+          <input required id="f_storeCode" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-slate-600 font-medium mb-1">子店名称 *</label>
+          <input required id="f_storeName" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">营业部 *</label>
+          <input required id="f_dept" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">营业主管 *</label>
+          <input required id="f_manager" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">场内/场外</label>
+          <select id="f_locationType" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg">
+            <option value="场内">场内</option>
+            <option value="场外">场外</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">母店编码</label>
+          <input id="f_parentCode" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-slate-600 font-medium mb-1">母店名称</label>
+          <input id="f_parentName" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">本期开业日期</label>
+          <input type="date" id="f_startDate" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">本期结束日期</label>
+          <input type="date" id="f_endDate" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">本期天数</label>
+          <input type="number" id="f_days" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">本期销售 (元)</label>
+          <input type="number" step="0.01" id="f_totalSales" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">本期租金 (元)</label>
+          <input type="number" step="0.01" id="f_rent" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">本期扣点 (元)</label>
+          <input type="number" step="0.01" id="f_commission" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">物业水电 (元)</label>
+          <input type="number" step="0.01" id="f_utilities" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">货架租赁 (元)</label>
+          <input type="number" step="0.01" id="f_shelfRent" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">喷绘费用 (元)</label>
+          <input type="number" step="0.01" id="f_printing" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">人工费基础工资 (元)</label>
+          <input type="number" step="0.01" id="f_labor" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">本期总费用 (元)</label>
+          <input type="number" step="0.01" id="f_totalCost" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">日均盈利销售金额</label>
+          <input type="number" step="0.01" id="f_breakevenDaily" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">付款方式</label>
+          <select id="f_paymentType" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg">
+            <option value="一次性付款">一次性付款</option>
+            <option value="逐月付款">逐月付款</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">是否续签</label>
+          <select id="f_renew" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg">
+            <option value="是">是</option>
+            <option value="否">否</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-600 font-medium mb-1">等级</label>
+          <select id="f_grade" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg">
+            <option value="A">A</option>
+            <option value="B">B</option>
+            <option value="C">C</option>
+          </select>
+        </div>
+        <div class="sm:col-span-3 flex justify-end gap-2 pt-3 border-t border-slate-200 mt-2">
+          <button type="button" onclick="closeEditModal()" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">取消</button>
+          <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg">保存更改</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Supabase Cloud Config Modal -->
+  <div id="cloudConfigModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden flex items-center justify-center p-4" onclick="if(event.target===this) closeCloudConfigModal()">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <div class="flex items-center gap-2">
+          <i data-lucide="cloud" class="w-5 h-5 text-blue-600"></i>
+          <h3 class="text-base font-bold text-slate-800">Supabase 云端数据库配置（多人实时同步）</h3>
+        </div>
+        <button onclick="closeCloudConfigModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p class="text-xs text-slate-500 leading-relaxed">
+        填入你的 Supabase 项目 <strong>Project URL</strong> 与 <strong>anon public Key</strong> 后，全员访问该网址将直接从云端读取最新快闪店数据；管理员导入 Excel、批量删除、编辑或上传照片将同步写入云端。
+      </p>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-700 font-medium mb-1">Supabase Project URL</label>
+          <input id="cfgSupabaseUrl" type="url" placeholder="https://xxxxxxxxxxxx.supabase.co"
+            class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div>
+          <label class="block text-slate-700 font-medium mb-1">Supabase Anon Key（公开只读/受 RLS 保护的匿名 Key）</label>
+          <input id="cfgSupabaseKey" type="text" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+            class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="flex items-center justify-between bg-slate-50 p-3 rounded-lg border border-slate-200">
+          <span class="text-slate-600">如果云端表为空，是否自动初始化内置 89 家门店？</span>
+          <button type="button" onclick="seedCloudIfEmpty()" class="px-2.5 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 font-medium rounded">
+            立即推送内置数据到云端
+          </button>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+        <button onclick="closeCloudConfigModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">取消</button>
+        <button onclick="saveCloudConfig()" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg">保存并连接云端</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Photo Lightbox -->
+  <div id="photoLightbox" class="fixed inset-0 bg-black/85 z-50 hidden flex flex-col items-center justify-center p-4" onclick="if(event.target===this) closePhotoLightbox()">
+    <button onclick="closePhotoLightbox()" class="absolute top-4 right-4 text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-full p-2">
+      <i data-lucide="x" class="w-6 h-6"></i>
+    </button>
+    <img id="lightboxImg" src="" alt="门店大图" class="max-w-full max-h-[82vh] rounded-lg shadow-2xl object-contain" />
+    <p id="lightboxCaption" class="text-xs text-slate-300 mt-3"></p>
+  </div>
+
+  <script>
+    // Embedded initial data from《北方市场二部在营业快闪店费用 12.1.xlsx》
+    const DEFAULT_STORES = [{"id": 1, "dept": "河南一部", "manager": "刘闯", "parentCode": "H6WM", "parentName": "河南新乡万达广场二店", "storeCode": "FBM7", "storeName": "河南新乡万达广场快闪店", "locationType": "场内", "startDate": "2026-09-08", "endDate": "2027-01-05", "days": 120, "dailySales": 2862.28, "totalSales": 343473.88, "rent": 180000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 18000.0, "printing": 1978.74, "labor": 21600.0, "totalCost": 221578.74, "costRatio": 0.6451, "breakevenDaily": 3077.48, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 2, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H4J5", "parentName": "河南郑州惠济万达广场店", "storeCode": "FBLR", "storeName": "河南郑州惠济万达广场快闪店", "locationType": "场内", "startDate": "2026-09-14", "endDate": "2026-12-13", "days": 91, "dailySales": 3830.03, "totalSales": 348532.3, "rent": 150000.0, "commission": 0.0, "utilities": 500.0, "shelfRent": 20500.0, "printing": 1000.0, "labor": 20020.0, "totalCost": 192020.0, "costRatio": 0.5509, "breakevenDaily": 3516.85, "paymentType": "一次性付款", "renew": "否", "grade": "B"}, {"id": 3, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H5AE", "parentName": "河南郑州高新万达广场店", "storeCode": "FBNX", "storeName": "河南郑州高新万达广场快闪店", "locationType": "场内", "startDate": "2026-09-14", "endDate": "2026-12-31", "days": 109, "dailySales": 2053.75, "totalSales": 223858.41, "rent": 84110.0, "commission": 0.0, "utilities": 300.0, "shelfRent": 3700.0, "printing": 640.0, "labor": 23980.0, "totalCost": 112730.0, "costRatio": 0.5036, "breakevenDaily": 1723.7, "paymentType": "一次性付款", "renew": "否", "grade": "B"}, {"id": 4, "dept": "河南一部", "manager": "周莉", "parentCode": "H5NK", "parentName": "河南鹤壁淇滨万达广场店", "storeCode": "FB58", "storeName": "河南鹤壁淇滨万达广场快闪店", "locationType": "场内", "startDate": "2026-09-15", "endDate": "2026-12-31", "days": 108, "dailySales": 2950.79, "totalSales": 318685.85, "rent": 90000.0, "commission": 0.0, "utilities": 5000.0, "shelfRent": 29500.0, "printing": 630.0, "labor": 19440.0, "totalCost": 144570.0, "costRatio": 0.4536, "breakevenDaily": 2231.02, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 5, "dept": "河南一部", "manager": "刘闯", "parentCode": "H8GK", "parentName": "河南开封万达广场店", "storeCode": "FBRD", "storeName": "河南开封万达广场快闪店", "locationType": "场内", "startDate": "2026-09-15", "endDate": "2027-02-14", "days": 153, "dailySales": 4234.44, "totalSales": 647868.69, "rent": 229253.0, "commission": 0.0, "utilities": 441.62, "shelfRent": 18000.0, "printing": 750.0, "labor": 27540.0, "totalCost": 275984.62, "costRatio": 0.426, "breakevenDaily": 3006.37, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 6, "dept": "河南一部", "manager": "杨敏", "parentCode": "H7H1", "parentName": "河南滑县吾悦广场店", "storeCode": "FAWN", "storeName": "河南滑县吾悦广场快闪店", "locationType": "场内", "startDate": "2026-10-07", "endDate": "2027-01-06", "days": 92, "dailySales": 2047.23, "totalSales": 188345.36, "rent": 48000.0, "commission": 0.0, "utilities": 996.6, "shelfRent": 1000.0, "printing": 0.0, "labor": 16560.0, "totalCost": 66556.6, "costRatio": 0.3534, "breakevenDaily": 1205.74, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 7, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H6FJ", "parentName": "河南郑州中原锦艺城二店", "storeCode": "FBRK", "storeName": "河南郑州中原锦艺城快闪店", "locationType": "场内", "startDate": "2026-10-08", "endDate": "2027-01-07", "days": 92, "dailySales": 2398.62, "totalSales": 220672.87, "rent": 46000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 8691.0, "printing": 2468.1, "labor": 20240.0, "totalCost": 77399.1, "costRatio": 0.3507, "breakevenDaily": 1402.16, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 8, "dept": "河南一部", "manager": "徐唤唤", "parentCode": "H7FW", "parentName": "河南洛阳玉泉新零售街区店", "storeCode": "FAUV", "storeName": "河南洛阳玉泉新零售街区快闪店", "locationType": "场内", "startDate": "2026-10-11", "endDate": "2026-12-11", "days": 62, "dailySales": 1205.25, "totalSales": 74725.5, "rent": 0.0, "commission": 0.0, "utilities": 1800.0, "shelfRent": 2400.0, "printing": 805.0, "labor": 11160.0, "totalCost": 16165.0, "costRatio": 0.2163, "breakevenDaily": 434.54, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 9, "dept": "河南一部", "manager": "周莉", "parentCode": "H6EX", "parentName": "河南安阳吾悦广场店", "storeCode": "FA9P", "storeName": "河南安阳吾悦广场快闪店", "locationType": "场内", "startDate": "2026-10-20", "endDate": "2026-12-31", "days": 73, "dailySales": 2514.28, "totalSales": 183542.37, "rent": 24000.0, "commission": 0.0, "utilities": 994.0, "shelfRent": 5500.0, "printing": 300.0, "labor": 13140.0, "totalCost": 43934.0, "costRatio": 0.2394, "breakevenDaily": 1003.06, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 10, "dept": "河南一部", "manager": "杨敏", "parentCode": "H3GH", "parentName": "河南安阳中华路万达广场店", "storeCode": "FACS", "storeName": "河南安阳中华路万达广场快闪店", "locationType": "场内", "startDate": "2026-10-21", "endDate": "2026-12-20", "days": 61, "dailySales": 4315.93, "totalSales": 263271.64, "rent": 80000.0, "commission": 0.0, "utilities": 373.73, "shelfRent": 10800.0, "printing": 143.0, "labor": 10980.0, "totalCost": 102296.73, "costRatio": 0.3886, "breakevenDaily": 2794.99, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 11, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H7LL", "parentName": "河南郑州中原万达广场二店", "storeCode": "FBZZ", "storeName": "河南郑州中原万达广场快闪二店", "locationType": "场内", "startDate": "2026-11-01", "endDate": "2026-12-31", "days": 61, "dailySales": 2892.0, "totalSales": 176412.0, "rent": 100000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 22000.0, "printing": 0.0, "labor": 13420.0, "totalCost": 135420.0, "costRatio": 0.7676, "breakevenDaily": 3700.0, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 12, "dept": "河南一部", "manager": "周莉", "parentCode": "H5J3", "parentName": "河南濮阳万达广场店", "storeCode": "FARD", "storeName": "河南濮阳万达广场快闪店", "locationType": "场内", "startDate": "2026-11-04", "endDate": "2026-12-03", "days": 30, "dailySales": 3950.11, "totalSales": 118503.21, "rent": 50000.0, "commission": 0.0, "utilities": 280.79, "shelfRent": 0.0, "printing": 430.0, "labor": 5400.0, "totalCost": 56110.79, "costRatio": 0.4735, "breakevenDaily": 3117.27, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 13, "dept": "河南一部", "manager": "杨瑜", "parentCode": "H6G7", "parentName": "河南郑州信万广场店", "storeCode": "FAUW", "storeName": "河南郑州信万广场快闪店", "locationType": "场内", "startDate": "2026-11-07", "endDate": "2026-12-06", "days": 30, "dailySales": 943.36, "totalSales": 28300.8, "rent": 5000.0, "commission": 0.0, "utilities": 200.0, "shelfRent": 0.0, "printing": 200.0, "labor": 6600.0, "totalCost": 12000.0, "costRatio": 0.424, "breakevenDaily": 666.67, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 14, "dept": "河南一部", "manager": "张文亮", "parentCode": "H045", "parentName": "河南郑州富田新天地店", "storeCode": "FAUF", "storeName": "河南郑州富田新天地快闪店", "locationType": "场内", "startDate": "2026-11-09", "endDate": "2026-12-13", "days": 35, "dailySales": 1624.48, "totalSales": 56856.74, "rent": 10000.0, "commission": 0.0, "utilities": 170.0, "shelfRent": 1000.0, "printing": 500.0, "labor": 7700.0, "totalCost": 19370.0, "costRatio": 0.3407, "breakevenDaily": 922.38, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 15, "dept": "河南一部", "manager": "周静静", "parentCode": "H5VA", "parentName": "河南洛阳中州万达广场二店", "storeCode": "FAZU", "storeName": "河南洛阳中州万达广场快闪店", "locationType": "场内", "startDate": "2026-11-13", "endDate": "2026-12-12", "days": 30, "dailySales": 3372.95, "totalSales": 101188.42, "rent": 44000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 0.0, "printing": 510.0, "labor": 5400.0, "totalCost": 49910.0, "costRatio": 0.4932, "breakevenDaily": 2772.78, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 16, "dept": "河南一部", "manager": "赵俊瑞", "parentCode": "H733", "parentName": "河南开封星光天地购物中心店", "storeCode": "FBG5", "storeName": "河南开封星光天地购物中心快闪店", "locationType": "场内", "startDate": "2026-11-16", "endDate": "2026-12-06", "days": 21, "dailySales": 1517.62, "totalSales": 31870.12, "rent": 17493.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 609.0, "printing": 340.0, "labor": 3780.0, "totalCost": 22222.0, "costRatio": 0.6973, "breakevenDaily": 1763.65, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 17, "dept": "河南一部", "manager": "杨瑜", "parentCode": "H6Y7", "parentName": "河南郑州新田360广场店", "storeCode": "FA97", "storeName": "河南郑州新田360广场快闪店", "locationType": "场内", "startDate": "2026-11-17", "endDate": "2026-12-31", "days": 45, "dailySales": 1546.33, "totalSales": 69585.0, "rent": 29333.33, "commission": 0.0, "utilities": 750.0, "shelfRent": 0.0, "printing": 2600.0, "labor": 9900.0, "totalCost": 42583.33, "costRatio": 0.612, "breakevenDaily": 1577.16, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 18, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H7B7", "parentName": "河南郑州高新公园荟店", "storeCode": "FAJJ", "storeName": "河南郑州高新新悦荟购物中心快闪店", "locationType": "场内", "startDate": "2026-11-25", "endDate": "2026-12-24", "days": 30, "dailySales": 1427.71, "totalSales": 42831.43, "rent": 9000.0, "commission": 0.0, "utilities": 400.0, "shelfRent": 600.0, "printing": 0.0, "labor": 6600.0, "totalCost": 16600.0, "costRatio": 0.3876, "breakevenDaily": 922.22, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 19, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H1Q7", "parentName": "河南博爱台北街店", "storeCode": "FAJH", "storeName": "河南博爱爱悦城商场快闪店", "locationType": "场内", "startDate": "2026-11-28", "endDate": "2026-12-27", "days": 30, "dailySales": 907.0, "totalSales": 27210.0, "rent": 4000.0, "commission": 0.0, "utilities": 500.0, "shelfRent": 500.0, "printing": 500.0, "labor": 5400.0, "totalCost": 10900.0, "costRatio": 0.4006, "breakevenDaily": 605.56, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 20, "dept": "河南一部", "manager": "周莉", "parentCode": "H73Z", "parentName": "河南安阳龙安万达广场店", "storeCode": "FA12", "storeName": "河南安阳龙安万达广场快闪店", "locationType": "场内", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1594.0, "totalSales": 49414.0, "rent": 14000.0, "commission": 0.0, "utilities": 800.0, "shelfRent": 1000.0, "printing": 300.0, "labor": 5580.0, "totalCost": 21680.0, "costRatio": 0.4387, "breakevenDaily": 1165.59, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 21, "dept": "河南一部", "manager": "周静静", "parentCode": "H4U9", "parentName": "河南洛阳万达广场店", "storeCode": "FAL1", "storeName": "河南洛阳万达广场快闪店", "locationType": "场内", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1810.0, "totalSales": 56110.0, "rent": 38000.0, "commission": 0.0, "utilities": 200.0, "shelfRent": 0.0, "printing": 600.0, "labor": 5580.0, "totalCost": 44380.0, "costRatio": 0.7909, "breakevenDaily": 2386.02, "paymentType": "一次性付款", "renew": "否", "grade": "A"}, {"id": 22, "dept": "河南一部", "manager": "张文亮", "parentCode": "H629", "parentName": "河南郑州绿地新都会店", "storeCode": "FB87", "storeName": "河南郑州绿地新都会快闪店", "locationType": "场内", "startDate": "2026-12-01", "endDate": "2027-01-31", "days": 62, "dailySales": 1430.0, "totalSales": 88660.0, "rent": 16000.0, "commission": 0.0, "utilities": 1000.0, "shelfRent": 1000.0, "printing": 1000.0, "labor": 13640.0, "totalCost": 32640.0, "costRatio": 0.3681, "breakevenDaily": 877.42, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 23, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H56Q", "parentName": "河南武陟国贸中心店", "storeCode": "FBRG", "storeName": "河南武陟国贸中心快闪店", "locationType": "场内", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 974.0, "totalSales": 30194.0, "rent": 5000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 2500.0, "printing": 500.0, "labor": 5580.0, "totalCost": 13580.0, "costRatio": 0.4498, "breakevenDaily": 730.11, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 24, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H60C", "parentName": "河南荥阳吾悦广场店", "storeCode": "FC0G", "storeName": "河南荥阳吾悦广场快闪店", "locationType": "场内", "startDate": "2026-12-01", "endDate": "2027-02-28", "days": 90, "dailySales": 2446.0, "totalSales": 220140.0, "rent": 73800.0, "commission": 0.0, "utilities": 1350.0, "shelfRent": 12000.0, "printing": 1500.0, "labor": 16200.0, "totalCost": 104850.0, "costRatio": 0.4763, "breakevenDaily": 1941.67, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 25, "dept": "河南一部", "manager": "周莉", "parentCode": "H3EQ", "parentName": "河南濮阳黄河路店", "storeCode": "FAD5", "storeName": "河南濮阳万嘉360广场快闪店", "locationType": "场外", "startDate": "2026-08-16", "endDate": "2026-12-31", "days": 138, "dailySales": 1364.83, "totalSales": 188347.0, "rent": 17580.64, "commission": 0.0, "utilities": 3350.0, "shelfRent": 1750.0, "printing": 800.0, "labor": 24840.0, "totalCost": 48320.64, "costRatio": 0.2566, "breakevenDaily": 583.58, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 26, "dept": "河南一部", "manager": "吴芳芳", "parentCode": "H0TA", "parentName": "河南郑州许昌路店", "storeCode": "FADD", "storeName": "河南郑州济源路乐强百货快闪二店", "locationType": "场外", "startDate": "2026-08-19", "endDate": "2027-02-18", "days": 184, "dailySales": 1119.15, "totalSales": 205924.04, "rent": 21000.0, "commission": 0.0, "utilities": 7200.0, "shelfRent": 11000.0, "printing": 1200.0, "labor": 40480.0, "totalCost": 80880.0, "costRatio": 0.3928, "breakevenDaily": 732.61, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 27, "dept": "河南一部", "manager": "杨敏", "parentCode": "H3WK", "parentName": "河南汤阴政通路二店", "storeCode": "FAZQ", "storeName": "河南汤阴大爱城商场快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2027-02-28", "days": 181, "dailySales": 1159.15, "totalSales": 209806.54, "rent": 18204.0, "commission": 0.0, "utilities": 3960.0, "shelfRent": 4800.0, "printing": 1200.0, "labor": 32580.0, "totalCost": 60744.0, "costRatio": 0.2895, "breakevenDaily": 559.34, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 28, "dept": "河南一部", "manager": "周莉", "parentCode": "H73Z", "parentName": "河南安阳龙安万达广场店", "storeCode": "FAWH", "storeName": "河南安阳印象汇快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2026-12-31", "days": 122, "dailySales": 1707.63, "totalSales": 208330.91, "rent": 57500.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 2300.0, "printing": 618.0, "labor": 21960.0, "totalCost": 82378.0, "costRatio": 0.3954, "breakevenDaily": 1125.38, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 29, "dept": "河南一部", "manager": "杨敏", "parentCode": "H56L", "parentName": "河南淇县淇园路店", "storeCode": "FAWP", "storeName": "河南淇县裕隆爱尚城快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2027-02-28", "days": 181, "dailySales": 1370.36, "totalSales": 248034.92, "rent": 60000.0, "commission": 0.0, "utilities": 10200.0, "shelfRent": 4800.0, "printing": 108.0, "labor": 32580.0, "totalCost": 107688.0, "costRatio": 0.4342, "breakevenDaily": 991.6, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 30, "dept": "河南一部", "manager": "赵俊瑞", "parentCode": "H5RA", "parentName": "河南杞县中山街二店", "storeCode": "FB5B", "storeName": "河南杞县新峰商城快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2027-02-19", "days": 172, "dailySales": 1139.64, "totalSales": 196018.3, "rent": 14196.0, "commission": 0.0, "utilities": 1186.0, "shelfRent": 0.0, "printing": 2346.0, "labor": 30960.0, "totalCost": 48688.0, "costRatio": 0.2484, "breakevenDaily": 471.78, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 31, "dept": "河南一部", "manager": "徐唤唤", "parentCode": "H71C", "parentName": "河南洛阳宝龙广场店", "storeCode": "FAUU", "storeName": "河南洛阳正大广场快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2027-02-28", "days": 181, "dailySales": 1354.4, "totalSales": 245146.79, "rent": 108000.0, "commission": 0.0, "utilities": 500.0, "shelfRent": 5753.0, "printing": 1090.0, "labor": 32580.0, "totalCost": 147923.0, "costRatio": 0.6034, "breakevenDaily": 1362.09, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 32, "dept": "河南一部", "manager": "周莉", "parentCode": "H3VF", "parentName": "河南范县黄河路店", "storeCode": "FB8S", "storeName": "河南范县大丰国际商场快闪店", "locationType": "场外", "startDate": "2026-09-05", "endDate": "2026-12-31", "days": 118, "dailySales": 1678.05, "totalSales": 198009.36, "rent": 40000.0, "commission": 0.0, "utilities": 1800.0, "shelfRent": 8200.0, "printing": 200.0, "labor": 21240.0, "totalCost": 71440.0, "costRatio": 0.3608, "breakevenDaily": 1009.04, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 33, "dept": "河南一部", "manager": "周莉", "parentCode": "H1L2", "parentName": "河南台前人民路店", "storeCode": "FB8V", "storeName": "河南台前建德购物广场快闪店", "locationType": "场外", "startDate": "2026-09-05", "endDate": "2027-02-28", "days": 177, "dailySales": 1280.59, "totalSales": 226664.59, "rent": 15891.0, "commission": 0.0, "utilities": 3175.0, "shelfRent": 6000.0, "printing": 600.0, "labor": 31860.0, "totalCost": 57526.0, "costRatio": 0.2538, "breakevenDaily": 541.68, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 34, "dept": "河南一部", "manager": "徐唤唤", "parentCode": "H79W", "parentName": "河南洛阳王府井购物中心店", "storeCode": "FB9H", "storeName": "河南洛阳名门微生活快闪店", "locationType": "场外", "startDate": "2026-09-07", "endDate": "2026-12-06", "days": 91, "dailySales": 1091.3, "totalSales": 99308.51, "rent": 3600.0, "commission": 0.0, "utilities": 1327.0, "shelfRent": 2400.0, "printing": 1140.0, "labor": 16380.0, "totalCost": 24847.0, "costRatio": 0.2502, "breakevenDaily": 455.07, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 35, "dept": "河南一部", "manager": "周莉", "parentCode": "H3GY", "parentName": "河南濮阳解放大道二店", "storeCode": "FBLL", "storeName": "河南濮阳县凤凰购物广场快闪店", "locationType": "场外", "startDate": "2026-09-07", "endDate": "2027-02-28", "days": 175, "dailySales": 1531.37, "totalSales": 267990.12, "rent": 20300.0, "commission": 0.0, "utilities": 4666.67, "shelfRent": 5500.0, "printing": 2500.0, "labor": 31500.0, "totalCost": 64466.67, "costRatio": 0.2406, "breakevenDaily": 613.97, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 36, "dept": "河南一部", "manager": "徐唤唤", "parentCode": "H326", "parentName": "河南孟津小浪底大道店", "storeCode": "FBJT", "storeName": "河南孟津吉利康乐街道快闪店", "locationType": "场外", "startDate": "2026-09-10", "endDate": "2026-12-09", "days": 91, "dailySales": 1305.75, "totalSales": 118822.98, "rent": 7500.0, "commission": 0.0, "utilities": 1500.0, "shelfRent": 29250.0, "printing": 1175.0, "labor": 16380.0, "totalCost": 55805.0, "costRatio": 0.4696, "breakevenDaily": 1022.07, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 37, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H1JX", "parentName": "河南焦作民主路店", "storeCode": "FBNZ", "storeName": "河南焦作王府井城市奥莱快闪店", "locationType": "场外", "startDate": "2026-09-11", "endDate": "2026-12-10", "days": 91, "dailySales": 3167.9, "totalSales": 288279.12, "rent": 90000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 17600.0, "printing": 1280.0, "labor": 16380.0, "totalCost": 125260.0, "costRatio": 0.4345, "breakevenDaily": 2294.14, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 38, "dept": "河南一部", "manager": "周莉", "parentCode": "H642", "parentName": "河南滑县圣君生活广场店", "storeCode": "FBNW", "storeName": "河南滑县泰和万家广场快闪店", "locationType": "场外", "startDate": "2026-10-10", "endDate": "2026-12-09", "days": 61, "dailySales": 1424.19, "totalSales": 86875.51, "rent": 8000.0, "commission": 0.0, "utilities": 1400.0, "shelfRent": 1000.0, "printing": 380.0, "labor": 10980.0, "totalCost": 21760.0, "costRatio": 0.2505, "breakevenDaily": 594.54, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 39, "dept": "河南一部", "manager": "徐唤唤", "parentCode": "H1PZ", "parentName": "河南洛阳中州东路店", "storeCode": "FBSJ", "storeName": "河南洛阳金沃鞋服商城快闪店", "locationType": "场外", "startDate": "2026-11-01", "endDate": "2027-03-31", "days": 151, "dailySales": 1311.1, "totalSales": 197975.61, "rent": 34560.0, "commission": 0.0, "utilities": 5000.0, "shelfRent": 10964.0, "printing": 3500.0, "labor": 27000.0, "totalCost": 81024.0, "costRatio": 0.4093, "breakevenDaily": 894.3, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 40, "dept": "河南一部", "manager": "周莉", "parentCode": "H6K7", "parentName": "河南鹤壁鹤煤大道店", "storeCode": "FB9S", "storeName": "河南鹤壁燕莎新象快闪店", "locationType": "场外", "startDate": "2026-11-07", "endDate": "2026-12-06", "days": 30, "dailySales": 1211.6, "totalSales": 36348.0, "rent": 7000.0, "commission": 0.0, "utilities": 500.0, "shelfRent": 800.0, "printing": 65.0, "labor": 5400.0, "totalCost": 13765.0, "costRatio": 0.3787, "breakevenDaily": 764.72, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 41, "dept": "河南一部", "manager": "杨瑜", "parentCode": "H7C5", "parentName": "河南郑州丹尼斯航海新天地店", "storeCode": "FB8Y", "storeName": "河南郑州爱家购物中心快闪店", "locationType": "场外", "startDate": "2026-11-08", "endDate": "2026-12-07", "days": 30, "dailySales": 1517.62, "totalSales": 45528.75, "rent": 3500.0, "commission": 0.0, "utilities": 450.0, "shelfRent": 500.0, "printing": 500.0, "labor": 6600.0, "totalCost": 11550.0, "costRatio": 0.2537, "breakevenDaily": 641.67, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 42, "dept": "河南一部", "manager": "周莉", "parentCode": "H5NK", "parentName": "河南鹤壁淇滨万达广场店", "storeCode": "FB4U", "storeName": "河南鹤壁裕隆爱生活快闪店", "locationType": "场外", "startDate": "2026-11-09", "endDate": "2026-12-08", "days": 30, "dailySales": 1208.26, "totalSales": 36247.83, "rent": 8000.0, "commission": 0.0, "utilities": 2000.0, "shelfRent": 1000.0, "printing": 0.0, "labor": 5400.0, "totalCost": 16400.0, "costRatio": 0.4524, "breakevenDaily": 911.11, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 43, "dept": "河南一部", "manager": "张文亮", "parentCode": "H3SF", "parentName": "河南郑州丰庆路二店", "storeCode": "FBMG", "storeName": "河南郑州瀚海海尚快闪店", "locationType": "场外", "startDate": "2026-11-09", "endDate": "2026-12-08", "days": 30, "dailySales": 1203.52, "totalSales": 36105.65, "rent": 20000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 1000.0, "printing": 0.0, "labor": 6600.0, "totalCost": 27600.0, "costRatio": 0.7644, "breakevenDaily": 1533.33, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 44, "dept": "河南一部", "manager": "吴芳芳", "parentCode": "H7LM", "parentName": "河南郑州朗悦公园茂二店", "storeCode": "FC0Y", "storeName": "河南郑州朗悦公园茂2号馆快闪二店", "locationType": "场外", "startDate": "2026-11-09", "endDate": "2026-12-31", "days": 53, "dailySales": 1650.26, "totalSales": 87463.83, "rent": 8666.33, "commission": 0.0, "utilities": 1500.0, "shelfRent": 2080.0, "printing": 650.0, "labor": 11660.0, "totalCost": 24556.33, "costRatio": 0.2808, "breakevenDaily": 772.21, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 45, "dept": "河南一部", "manager": "杨瑜", "parentCode": "H7Z6", "parentName": "河南郑州宏图街店", "storeCode": "FAL4", "storeName": "河南郑州万达坊快闪店", "locationType": "场外", "startDate": "2026-11-11", "endDate": "2026-12-10", "days": 30, "dailySales": 1480.29, "totalSales": 44408.57, "rent": 18000.0, "commission": 0.0, "utilities": 420.0, "shelfRent": 0.0, "printing": 324.0, "labor": 6600.0, "totalCost": 25344.0, "costRatio": 0.5707, "breakevenDaily": 1408.0, "paymentType": "一次性付款", "renew": "否", "grade": "B"}, {"id": 46, "dept": "河南一部", "manager": "杨敏", "parentCode": "H1QK", "parentName": "河南濮阳胜利路店", "storeCode": "FC14", "storeName": "河南濮阳永旺里快闪二店", "locationType": "场外", "startDate": "2026-11-11", "endDate": "2027-02-10", "days": 92, "dailySales": 1151.52, "totalSales": 105940.19, "rent": 18000.0, "commission": 0.0, "utilities": 1100.0, "shelfRent": 3000.0, "printing": 0.0, "labor": 16560.0, "totalCost": 38660.0, "costRatio": 0.3649, "breakevenDaily": 700.36, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 47, "dept": "河南一部", "manager": "周静静", "parentCode": "H7HF", "parentName": "河南三门峡万达广场三店", "storeCode": "FA9L", "storeName": "河南三门峡义乌商贸城快闪店", "locationType": "场外", "startDate": "2026-11-12", "endDate": "2026-12-11", "days": 30, "dailySales": 1207.0, "totalSales": 36210.0, "rent": 3500.0, "commission": 0.0, "utilities": 200.0, "shelfRent": 800.0, "printing": 330.0, "labor": 5400.0, "totalCost": 10230.0, "costRatio": 0.2825, "breakevenDaily": 568.33, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 48, "dept": "河南一部", "manager": "万煜", "parentCode": "H1K4", "parentName": "河南洛阳解放路店", "storeCode": "FBWP", "storeName": "河南洛阳新都汇购物公园快闪店", "locationType": "场外", "startDate": "2026-11-14", "endDate": "2026-12-13", "days": 30, "dailySales": 1214.67, "totalSales": 36440.0, "rent": 5000.0, "commission": 0.0, "utilities": 1000.0, "shelfRent": 800.0, "printing": 400.0, "labor": 5400.0, "totalCost": 12600.0, "costRatio": 0.3458, "breakevenDaily": 700.0, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 49, "dept": "河南一部", "manager": "万煜", "parentCode": "H1K4", "parentName": "河南洛阳解放路店", "storeCode": "FBX3", "storeName": "河南洛阳北大街丹尼斯百货快闪店", "locationType": "场外", "startDate": "2026-11-14", "endDate": "2026-12-13", "days": 30, "dailySales": 1284.67, "totalSales": 38540.0, "rent": 5848.0, "commission": 0.0, "utilities": 800.0, "shelfRent": 1200.0, "printing": 800.0, "labor": 5400.0, "totalCost": 14048.0, "costRatio": 0.3645, "breakevenDaily": 780.44, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 50, "dept": "河南一部", "manager": "徐唤唤", "parentCode": "H3M0", "parentName": "河南洛阳中州中路三店", "storeCode": "FAKL", "storeName": "河南洛阳洛城中街快闪店", "locationType": "场外", "startDate": "2026-11-14", "endDate": "2026-12-13", "days": 30, "dailySales": 1194.11, "totalSales": 35823.33, "rent": 7000.0, "commission": 0.0, "utilities": 700.0, "shelfRent": 800.0, "printing": 510.0, "labor": 5400.0, "totalCost": 14410.0, "costRatio": 0.4023, "breakevenDaily": 800.56, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 51, "dept": "河南一部", "manager": "张文亮", "parentCode": "H1M1", "parentName": "河南郑州德化街店", "storeCode": "FAJA", "storeName": "河南郑州鑫苑新都汇快闪店", "locationType": "场外", "startDate": "2026-11-15", "endDate": "2026-12-14", "days": 30, "dailySales": 1056.24, "totalSales": 31687.06, "rent": 4000.0, "commission": 0.0, "utilities": 300.0, "shelfRent": 0.0, "printing": 0.0, "labor": 6600.0, "totalCost": 10900.0, "costRatio": 0.344, "breakevenDaily": 605.56, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 52, "dept": "河南一部", "manager": "万煜", "parentCode": "H1LN", "parentName": "河南洛阳上海市场步行街店", "storeCode": "FBWD", "storeName": "河南洛阳中弘范特区快闪店", "locationType": "场外", "startDate": "2026-11-15", "endDate": "2027-02-14", "days": 92, "dailySales": 1244.47, "totalSales": 114491.29, "rent": 19500.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 2400.0, "printing": 910.0, "labor": 16560.0, "totalCost": 39370.0, "costRatio": 0.3439, "breakevenDaily": 713.22, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 53, "dept": "河南一部", "manager": "周莉", "parentCode": "H1ME", "parentName": "河南滑县卫河路店", "storeCode": "FB5E", "storeName": "河南滑县金地广场快闪店", "locationType": "场外", "startDate": "2026-11-16", "endDate": "2026-12-15", "days": 30, "dailySales": 1381.56, "totalSales": 41446.88, "rent": 4000.0, "commission": 0.0, "utilities": 200.0, "shelfRent": 3000.0, "printing": 70.0, "labor": 5400.0, "totalCost": 12670.0, "costRatio": 0.3057, "breakevenDaily": 703.89, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 54, "dept": "河南一部", "manager": "周静静", "parentCode": "H4U9", "parentName": "河南洛阳万达广场店", "storeCode": "FBGL", "storeName": "河南洛阳熙市奥特莱斯购物广场快闪店", "locationType": "场外", "startDate": "2026-11-18", "endDate": "2026-12-17", "days": 30, "dailySales": 1981.14, "totalSales": 59434.29, "rent": 10000.0, "commission": 0.0, "utilities": 319.46, "shelfRent": 0.0, "printing": 2780.0, "labor": 5400.0, "totalCost": 18499.46, "costRatio": 0.3113, "breakevenDaily": 1027.75, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 55, "dept": "河南一部", "manager": "杨敏", "parentCode": "H2LJ", "parentName": "河南安阳唐子巷店", "storeCode": "FBGA", "storeName": "河南安阳丹尼斯百货快闪店", "locationType": "场外", "startDate": "2026-11-21", "endDate": "2026-12-21", "days": 31, "dailySales": 1126.82, "totalSales": 34931.36, "rent": 4000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 1000.0, "printing": 500.0, "labor": 5580.0, "totalCost": 11080.0, "costRatio": 0.3172, "breakevenDaily": 595.7, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 56, "dept": "河南一部", "manager": "周莉", "parentCode": "H4WX", "parentName": "河南林州财富广场店", "storeCode": "FBT4", "storeName": "河南林州金客来广场快闪店", "locationType": "场外", "startDate": "2026-11-23", "endDate": "2026-12-22", "days": 30, "dailySales": 1338.89, "totalSales": 40166.67, "rent": 7000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 800.0, "printing": 0.0, "labor": 5400.0, "totalCost": 13200.0, "costRatio": 0.3286, "breakevenDaily": 733.33, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 57, "dept": "河南一部", "manager": "杨瑜", "parentCode": "H525", "parentName": "河南郑州天旺广场步行街店", "storeCode": "FA5J", "storeName": "河南郑州裕华广场快闪店", "locationType": "场外", "startDate": "2026-11-26", "endDate": "2026-12-25", "days": 30, "dailySales": 1097.67, "totalSales": 32930.0, "rent": 2700.0, "commission": 0.0, "utilities": 1800.0, "shelfRent": 500.0, "printing": 0.0, "labor": 6600.0, "totalCost": 11600.0, "costRatio": 0.3523, "breakevenDaily": 644.44, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 58, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H2F1", "parentName": "河南新密农业路店", "storeCode": "FARJ", "storeName": "河南新密丰客隆商场快闪店", "locationType": "场外", "startDate": "2026-11-28", "endDate": "2026-12-27", "days": 30, "dailySales": 943.5, "totalSales": 28305.0, "rent": 7000.0, "commission": 0.0, "utilities": 800.0, "shelfRent": 1000.0, "printing": 200.0, "labor": 5400.0, "totalCost": 14400.0, "costRatio": 0.4, "breakevenDaily": 800.0, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 59, "dept": "河南一部", "manager": "杨瑜", "parentCode": "H33Q", "parentName": "河南新郑洧水路店", "storeCode": "FACY", "storeName": "河南新郑新壹城快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1682.0, "totalSales": 52142.0, "rent": 8500.0, "commission": 0.0, "utilities": 652.0, "shelfRent": 0.0, "printing": 75.0, "labor": 5580.0, "totalCost": 14807.0, "costRatio": 0.284, "breakevenDaily": 796.08, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 60, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H1PX", "parentName": "河南郑州中心路店", "storeCode": "FAD0", "storeName": "河南郑州上街丹尼斯超市快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1234.0, "totalSales": 38254.0, "rent": 5000.0, "commission": 0.0, "utilities": 500.0, "shelfRent": 0.0, "printing": 500.0, "labor": 6820.0, "totalCost": 12820.0, "costRatio": 0.3351, "breakevenDaily": 689.25, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 61, "dept": "河南一部", "manager": "高宇龙", "parentCode": "H1LM", "parentName": "河南孟州韩愈路店", "storeCode": "FAD1", "storeName": "河南孟州三立大世界百货商场快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1056.0, "totalSales": 32736.0, "rent": 4200.0, "commission": 0.0, "utilities": 400.0, "shelfRent": 0.0, "printing": 300.0, "labor": 5580.0, "totalCost": 10480.0, "costRatio": 0.3201, "breakevenDaily": 563.44, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 62, "dept": "河南一部", "manager": "张文亮", "parentCode": "H604", "parentName": "河南郑州新世界广场店", "storeCode": "FAQA", "storeName": "河南郑州管城大润发快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1034.0, "totalSales": 32054.0, "rent": 6000.0, "commission": 0.0, "utilities": 379.5, "shelfRent": 500.0, "printing": 500.0, "labor": 6820.0, "totalCost": 14199.5, "costRatio": 0.443, "breakevenDaily": 763.41, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 63, "dept": "河南一部", "manager": "徐唤唤", "parentCode": "H5LM", "parentName": "河南洛阳大张长申广场店", "storeCode": "FAWF", "storeName": "河南洛阳宝龙广场快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2027-01-31", "days": 62, "dailySales": 994.0, "totalSales": 61628.0, "rent": 20000.0, "commission": 0.0, "utilities": 600.0, "shelfRent": 1600.0, "printing": 0.0, "labor": 11160.0, "totalCost": 33360.0, "costRatio": 0.47, "breakevenDaily": 896.77, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 64, "dept": "河南一部", "manager": "赵俊瑞", "parentCode": "H1PF", "parentName": "河南新乡宝龙城市广场店", "storeCode": "FB5D", "storeName": "河南新乡大桥悦时代MALL快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1234.0, "totalSales": 38254.0, "rent": 7000.0, "commission": 0.0, "utilities": 300.0, "shelfRent": 1500.0, "printing": 0.0, "labor": 5580.0, "totalCost": 14380.0, "costRatio": 0.3759, "breakevenDaily": 773.12, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 65, "dept": "河南一部", "manager": "张文亮", "parentCode": "H4NR", "parentName": "河南新郑人民路二店", "storeCode": "FB86", "storeName": "河南新郑万佳省心城快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1400.0, "totalSales": 43400.0, "rent": 6000.0, "commission": 0.0, "utilities": 600.0, "shelfRent": 500.0, "printing": 300.0, "labor": 5580.0, "totalCost": 12980.0, "costRatio": 0.2991, "breakevenDaily": 697.85, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 66, "dept": "河南一部", "manager": "杨敏", "parentCode": "H5KU", "parentName": "河南滑县解放路店", "storeCode": "FB8B", "storeName": "河南滑县圣君生活汇快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1294.0, "totalSales": 40114.0, "rent": 5500.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 800.0, "printing": 0.0, "labor": 5580.0, "totalCost": 11880.0, "costRatio": 0.2962, "breakevenDaily": 638.71, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 67, "dept": "河南一部", "manager": "张文亮", "parentCode": "H3SF", "parentName": "河南郑州丰庆路二店", "storeCode": "FBJM", "storeName": "河南郑州瀚海北金快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 698.0, "totalSales": 21638.0, "rent": 7000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 1500.0, "printing": 500.0, "labor": 6820.0, "totalCost": 15820.0, "costRatio": 0.7311, "breakevenDaily": 850.54, "paymentType": "一次性付款", "renew": "否", "grade": "B"}, {"id": 68, "dept": "河南一部", "manager": "张文亮", "parentCode": "H045", "parentName": "河南郑州富田新天地店", "storeCode": "FBJR", "storeName": "河南郑州嵩南印象城快闪店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 2218.0, "totalSales": 68758.0, "rent": 7000.0, "commission": 0.0, "utilities": 400.0, "shelfRent": 500.0, "printing": 500.0, "labor": 6820.0, "totalCost": 15220.0, "costRatio": 0.2214, "breakevenDaily": 818.28, "paymentType": "一次性付款", "renew": "是", "grade": "A"}, {"id": 69, "dept": "河南一部", "manager": "周莉", "parentCode": "H1LU", "parentName": "河南安阳文峰北路店", "storeCode": "FC5J", "storeName": "河南安阳熙城漫购快闪二店", "locationType": "场外", "startDate": "2026-12-01", "endDate": "2026-12-31", "days": 31, "dailySales": 1364.0, "totalSales": 42284.0, "rent": 5000.0, "commission": 0.0, "utilities": 500.0, "shelfRent": 0.0, "printing": 150.0, "labor": 5580.0, "totalCost": 11230.0, "costRatio": 0.2656, "breakevenDaily": 603.76, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 70, "dept": "山西部", "manager": "刘洪静", "parentCode": "H1J5", "parentName": "山西太原亲贤北街店", "storeCode": "FA89", "storeName": "山西太原亿家亲购物广场快闪店", "locationType": "场外", "startDate": "2026-08-12", "endDate": "2026-12-11", "days": 121, "dailySales": 935.92, "totalSales": 113246.28, "rent": 55000.0, "commission": 0.0, "utilities": 1600.0, "shelfRent": 2400.0, "printing": 1555.0, "labor": 13310.0, "totalCost": 60555.0, "costRatio": 0.5347, "breakevenDaily": 834.09, "paymentType": "一次性付款", "renew": "是", "grade": "C"}, {"id": 71, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H4MC", "parentName": "山西太原康宁街店", "storeCode": "FADY", "storeName": "山西太原美都汇购物广场快闪店", "locationType": "场外", "startDate": "2026-08-16", "endDate": "2026-12-31", "days": 137, "dailySales": 1723.15, "totalSales": 236071.3, "rent": 45000.0, "commission": 0.0, "utilities": 2379.0, "shelfRent": 8585.0, "printing": 300.0, "labor": 15070.0, "totalCost": 56264.0, "costRatio": 0.2383, "breakevenDaily": 684.48, "paymentType": "一次性付款", "renew": "否", "grade": "B"}, {"id": 72, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H1J2", "parentName": "山西太原柳巷南路二店", "storeCode": "FAMC", "storeName": "山西太原森海湾亿家亲快闪店", "locationType": "场外", "startDate": "2026-08-19", "endDate": "2026-12-15", "days": 118, "dailySales": 1298.14, "totalSales": 153180.86, "rent": 52000.0, "commission": 0.0, "utilities": 2000.0, "shelfRent": 0.0, "printing": 650.0, "labor": 12980.0, "totalCost": 54650.0, "costRatio": 0.3568, "breakevenDaily": 771.89, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 73, "dept": "山西部", "manager": "高璇", "parentCode": "H7GN", "parentName": "山西运城吾悦广场二店", "storeCode": "FAV5", "storeName": "山西运城华曦购物广场快闪店", "locationType": "场外", "startDate": "2026-08-25", "endDate": "2027-01-24", "days": 152, "dailySales": 1231.64, "totalSales": 187208.73, "rent": 25000.0, "commission": 0.0, "utilities": 2500.0, "shelfRent": 10000.0, "printing": 3000.0, "labor": 27360.0, "totalCost": 40500.0, "costRatio": 0.2163, "breakevenDaily": 444.08, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 74, "dept": "山西部", "manager": "李梦月", "parentCode": "H44N", "parentName": "山西潞城中华西街店", "storeCode": "FB1R", "storeName": "山西潞城金威购物广场快闪店", "locationType": "场外", "startDate": "2026-08-27", "endDate": "2026-12-31", "days": 126, "dailySales": 901.07, "totalSales": 113535.09, "rent": 14585.0, "commission": 0.0, "utilities": 2800.0, "shelfRent": 8674.0, "printing": 900.0, "labor": 22680.0, "totalCost": 26959.0, "costRatio": 0.2375, "breakevenDaily": 356.6, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 75, "dept": "山西部", "manager": "刘洪静", "parentCode": "H2RB", "parentName": "山西太原朝阳街店", "storeCode": "FB0U", "storeName": "山西太原新西城服装城快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2026-12-31", "days": 121, "dailySales": 1378.79, "totalSales": 166834.01, "rent": 24503.0, "commission": 0.0, "utilities": 2400.0, "shelfRent": 1212.0, "printing": 1725.0, "labor": 26620.0, "totalCost": 29840.0, "costRatio": 0.1789, "breakevenDaily": 411.02, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 76, "dept": "山西部", "manager": "刘洪静", "parentCode": "H7CB", "parentName": "山西太原柳巷北路三店", "storeCode": "FB8G", "storeName": "山西太原开化寺购物广场快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2026-12-31", "days": 121, "dailySales": 1471.7, "totalSales": 178075.17, "rent": 20000.0, "commission": 0.0, "utilities": 6000.0, "shelfRent": 1600.0, "printing": 1000.0, "labor": 26620.0, "totalCost": 28600.0, "costRatio": 0.1606, "breakevenDaily": 393.94, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 77, "dept": "山西部", "manager": "姜华", "parentCode": "H3WJ", "parentName": "山西运城今日步行街店", "storeCode": "FAWG", "storeName": "山西运城苏宁广场快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2026-12-31", "days": 121, "dailySales": 1134.85, "totalSales": 137316.59, "rent": 40000.0, "commission": 0.0, "utilities": 2000.0, "shelfRent": 7500.0, "printing": 2200.0, "labor": 21780.0, "totalCost": 51700.0, "costRatio": 0.3765, "breakevenDaily": 712.12, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 78, "dept": "山西部", "manager": "高璇", "parentCode": "H3KB", "parentName": "山西霍州鼓楼东大街店", "storeCode": "FB90", "storeName": "山西霍州香江购物广场快闪店", "locationType": "场外", "startDate": "2026-09-01", "endDate": "2026-12-31", "days": 121, "dailySales": 1188.67, "totalSales": 143829.54, "rent": 20000.0, "commission": 0.0, "utilities": 1500.0, "shelfRent": 4200.0, "printing": 1900.0, "labor": 21780.0, "totalCost": 27600.0, "costRatio": 0.1919, "breakevenDaily": 380.17, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 79, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H75B", "parentName": "山西太原昌盛街万达广场店", "storeCode": "FB0Y", "storeName": "山西太原昌盛街万达广场快闪店", "locationType": "场外", "startDate": "2026-09-02", "endDate": "2026-12-31", "days": 120, "dailySales": 2038.99, "totalSales": 244678.68, "rent": 101640.0, "commission": 0.0, "utilities": 1300.0, "shelfRent": 17780.0, "printing": 2050.0, "labor": 13200.0, "totalCost": 122770.0, "costRatio": 0.5018, "breakevenDaily": 1705.14, "paymentType": "一次性付款", "renew": "是", "grade": "B"}, {"id": 80, "dept": "山西部", "manager": "毛志伟", "parentCode": "H1GY", "parentName": "山西晋中西顺城街店", "storeCode": "FB1F", "storeName": "山西晋中定阳万达广场快闪店", "locationType": "场外", "startDate": "2026-09-02", "endDate": "2026-12-31", "days": 120, "dailySales": 987.78, "totalSales": 118533.63, "rent": 72600.0, "commission": 0.0, "utilities": 1200.0, "shelfRent": 17780.0, "printing": 1600.0, "labor": 21600.0, "totalCost": 93180.0, "costRatio": 0.7861, "breakevenDaily": 1294.17, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 81, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H5HT", "parentName": "山西孝义万达广场店", "storeCode": "FB0W", "storeName": "山西孝义万达广场快闪店", "locationType": "场外", "startDate": "2026-09-04", "endDate": "2026-12-31", "days": 118, "dailySales": 1442.83, "totalSales": 170254.11, "rent": 83300.0, "commission": 0.0, "utilities": 2000.0, "shelfRent": 18280.0, "printing": 2000.0, "labor": 10620.0, "totalCost": 105580.0, "costRatio": 0.6201, "breakevenDaily": 1491.24, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 82, "dept": "山西部", "manager": "李梦月", "parentCode": "H6R1", "parentName": "山西晋城万达广场店", "storeCode": "FAZR", "storeName": "山西晋城万达广场快闪二店", "locationType": "场外", "startDate": "2026-09-04", "endDate": "2026-12-31", "days": 118, "dailySales": 1320.6, "totalSales": 155830.27, "rent": 81600.0, "commission": 0.0, "utilities": 1500.0, "shelfRent": 17780.0, "printing": 1600.0, "labor": 21240.0, "totalCost": 102480.0, "costRatio": 0.6576, "breakevenDaily": 1447.46, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 83, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H3VX", "parentName": "山西太原朝阳街二店", "storeCode": "FB10", "storeName": "山西太原星悦茂购物广场快闪店", "locationType": "场外", "startDate": "2026-11-08", "endDate": "2026-12-07", "days": 29, "dailySales": 1098.58, "totalSales": 31858.92, "rent": 5000.0, "commission": 0.0, "utilities": 300.0, "shelfRent": 0.0, "printing": 0.0, "labor": 3300.0, "totalCost": 5300.0, "costRatio": 0.1664, "breakevenDaily": 304.6, "paymentType": "一次性付款", "renew": "否", "grade": "B"}, {"id": 84, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H6F2", "parentName": "山西阳泉万达广场店", "storeCode": "FB0X", "storeName": "山西阳泉万达广场快闪店", "locationType": "场外", "startDate": "2026-09-09", "endDate": "2026-12-31", "days": 113, "dailySales": 912.12, "totalSales": 103069.45, "rent": 77520.0, "commission": 0.0, "utilities": 2000.0, "shelfRent": 18280.0, "printing": 1400.0, "labor": 20520.0, "totalCost": 99200.0, "costRatio": 0.9625, "breakevenDaily": 1463.13, "paymentType": "逐月付款", "renew": "是", "grade": "C"}, {"id": 85, "dept": "山西部", "manager": "刘洪静", "parentCode": "H60G", "parentName": "山西太原华宇百花谷店", "storeCode": "FB1A", "storeName": "山西太原龙城万达广场快闪店", "locationType": "场外", "startDate": "2026-09-14", "endDate": "2026-12-28", "days": 105, "dailySales": 1393.93, "totalSales": 146363.0, "rent": 92320.0, "commission": 0.0, "utilities": 1000.0, "shelfRent": 17780.0, "printing": 2000.0, "labor": 23100.0, "totalCost": 113100.0, "costRatio": 0.7727, "breakevenDaily": 1795.24, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 86, "dept": "山西部", "manager": "鲍炳鑫", "parentCode": "H51U", "parentName": "山西大同万达广场店", "storeCode": "FB4Q", "storeName": "山西大同万达广场快闪店", "locationType": "场外", "startDate": "2026-09-14", "endDate": "2026-12-31", "days": 108, "dailySales": 2577.75, "totalSales": 278396.66, "rent": 94830.0, "commission": 0.0, "utilities": 2000.0, "shelfRent": 18780.0, "printing": 1250.0, "labor": 9720.0, "totalCost": 116860.0, "costRatio": 0.4198, "breakevenDaily": 1803.4, "paymentType": "一次性付款", "renew": "否", "grade": "A"}, {"id": 87, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H3P6", "parentName": "山西太原解放北路万达广场店", "storeCode": "FB0Z", "storeName": "山西太原解放北路万达快闪店", "locationType": "场外", "startDate": "2026-09-25", "endDate": "2026-12-31", "days": 97, "dailySales": 1661.65, "totalSales": 161179.76, "rent": 98000.0, "commission": 0.0, "utilities": 1100.0, "shelfRent": 17780.0, "printing": 2300.0, "labor": 10670.0, "totalCost": 119180.0, "costRatio": 0.7394, "breakevenDaily": 2047.77, "paymentType": "一次性付款", "renew": "是", "grade": "C"}, {"id": 88, "dept": "山西部", "manager": "孟凡锦", "parentCode": "H49F", "parentName": "山西太原千峰南路二店", "storeCode": "FA9N", "storeName": "山西太原长风国贸第六馆快闪店", "locationType": "场外", "startDate": "2026-11-24", "endDate": "2026-12-23", "days": 29, "dailySales": 985.0, "totalSales": 28565.0, "rent": 24000.0, "commission": 0.0, "utilities": 0.0, "shelfRent": 0.0, "printing": 0.0, "labor": 3300.0, "totalCost": 24000.0, "costRatio": 0.8402, "breakevenDaily": 1379.31, "paymentType": "一次性付款", "renew": "否", "grade": "C"}, {"id": 89, "dept": "山西部", "manager": "鲍炳鑫", "parentCode": "H3XW", "parentName": "山西大同教场街二店", "storeCode": "FALP", "storeName": "山西大同云中百盛购物中心快闪店", "locationType": "场外", "startDate": "2026-11-01", "endDate": "2026-12-31", "days": 60, "dailySales": 1814.45, "totalSales": 108867.1, "rent": 30000.0, "commission": 0.0, "utilities": 600.0, "shelfRent": 1000.0, "printing": 140.0, "labor": 10800.0, "totalCost": 31740.0, "costRatio": 0.2915, "breakevenDaily": 881.67, "paymentType": "一次性付款", "renew": "否", "grade": "B"}];
+
+    // =========================================================================
+    // 云端配置区：部署上线后可直接把 URL 和 Anon Key 填在下方，也可在网页“云端配置”弹窗中保存
+    // =========================================================================
+    const EMBEDDED_SUPABASE_URL = ""; // 例如: "https://your-project.supabase.co"
+    const EMBEDDED_SUPABASE_KEY = ""; // 例如: "your-anon-public-key"
+    const CLOUD_TABLE = "popup_stores";
+    const CLOUD_CONFIG_KEY = "pop_up_stores_cloud_cfg_v1";
+    const STORAGE_KEY = 'pop_up_stores_north2_v1';
+
+    let supabaseClient = null;
+    let cloudEnabled = false;
+    let allStores = [];
+    let filteredStores = [];
+    let isAdmin = false;
+    let sortState = { key: 'id', asc: true };
+    let pendingImportData = [];
+    let selectedCodes = new Set();
+
+    // Chart instances
+    let chartExpenseInst = null;
+    let chartManagerInst = null;
+    let chartScatterInst = null;
+    let chartTimelineInst = null;
+
+    function getCloudConfig() {
+      try {
+        const raw = localStorage.getItem(CLOUD_CONFIG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed.url && parsed.key) return parsed;
+        }
+      } catch (e) {}
+      if (EMBEDDED_SUPABASE_URL && EMBEDDED_SUPABASE_KEY) {
+        return { url: EMBEDDED_SUPABASE_URL, key: EMBEDDED_SUPABASE_KEY };
+      }
+      return null;
+    }
+
+    function initSupabaseClient() {
+      const cfg = getCloudConfig();
+      if (cfg && window.supabase && typeof window.supabase.createClient === 'function') {
+        supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+        cloudEnabled = true;
+        return true;
+      }
+      supabaseClient = null;
+      cloudEnabled = false;
+      return false;
+    }
+
+    function storeToDbRow(s) {
+      return {
+        store_code: s.storeCode,
+        payload: s,
+        updated_at: new Date().toISOString()
+      };
+    }
+
+    function dbRowToStore(row, idx) {
+      const base = row && row.payload && typeof row.payload === 'object' ? row.payload : {};
+      return {
+        ...base,
+        id: base.id || (idx + 1),
+        storeCode: row.store_code || base.storeCode,
+        imageCompliant: base.imageCompliant || '待验收',
+        photos: Array.isArray(base.photos) ? base.photos : []
+      };
+    }
+
+    async function loadStoresFromSource() {
+      initSupabaseClient();
+      if (cloudEnabled && supabaseClient) {
+        const { data, error } = await supabaseClient
+          .from(CLOUD_TABLE)
+          .select('store_code, payload, updated_at')
+          .order('store_code', { ascending: true });
+
+        if (!error && Array.isArray(data)) {
+          allStores = data.map((r, i) => dbRowToStore(r, i));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(allStores));
+          const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+          document.getElementById('dataTimestamp').textContent = `已连接 Supabase 云端（共 ${allStores.length} 家门店 · 同步于 ${now}）`;
+          return;
+        } else {
+          console.warn('云端读取失败，回退本地缓存:', error);
+        }
+      }
+
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try {
+          allStores = JSON.parse(saved);
+          document.getElementById('dataTimestamp').textContent = `本地缓存模式（共 ${allStores.length} 家门店 · 点击管理员后台可配置云端同步）`;
+          return;
+        } catch (e) {}
+      }
+      allStores = JSON.parse(JSON.stringify(DEFAULT_STORES));
+      document.getElementById('dataTimestamp').textContent = `内置台账模式（共 ${allStores.length} 家门店 · 点击管理员后台可配置云端同步）`;
+    }
+
+    function subscribeRealtimeCloud() {
+      if (!cloudEnabled || !supabaseClient || typeof supabaseClient.channel !== 'function') return;
+      try {
+        supabaseClient
+          .channel('public:' + CLOUD_TABLE)
+          .on('postgres_changes', { event: '*', schema: 'public', table: CLOUD_TABLE }, async () => {
+            await loadStoresFromSource();
+            populateSelectOptions();
+            applyFilters();
+          })
+          .subscribe();
+      } catch (e) {
+        console.warn('Realtime 订阅未启用或网络受限:', e);
+      }
+    }
+
+    // Initialize App
+    async function initApp() {
+      lucide.createIcons();
+      await loadStoresFromSource();
+      subscribeRealtimeCloud();
+      populateSelectOptions();
+      applyFilters();
+    }
+
+    function saveToLocal() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(allStores));
+      } catch (e) {
+        console.warn('localStorage 写入受限:', e);
+      }
+      const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      document.getElementById('dataTimestamp').textContent = cloudEnabled
+        ? `已同步至云端与本地（共 ${allStores.length} 家 · 更新于 ${now}）`
+        : `数据已同步至本地（共 ${allStores.length} 家 · 更新于 ${now}）`;
+    }
+
+    async function syncUpsertStoresToCloud(records) {
+      if (!records || !records.length) return;
+      if (!cloudEnabled || !supabaseClient) return;
+      const rows = records.map(storeToDbRow);
+      const { error } = await supabaseClient.from(CLOUD_TABLE).upsert(rows, { onConflict: 'store_code' });
+      if (error) {
+        alert('写入云端失败，请检查 Supabase 表与 RLS 权限设置：' + error.message);
+      }
+    }
+
+    async function syncDeleteCodesFromCloud(codes) {
+      if (!codes || !codes.length) return;
+      if (!cloudEnabled || !supabaseClient) return;
+      const { error } = await supabaseClient.from(CLOUD_TABLE).delete().in('store_code', codes);
+      if (error) {
+        alert('云端删除失败：' + error.message);
+      }
+    }
+
+    async function syncReplaceAllToCloud(records) {
+      if (!cloudEnabled || !supabaseClient) return;
+      const { data: existing } = await supabaseClient.from(CLOUD_TABLE).select('store_code');
+      const oldCodes = (existing || []).map(x => x.store_code);
+      if (oldCodes.length) {
+        await supabaseClient.from(CLOUD_TABLE).delete().in('store_code', oldCodes);
+      }
+      if (records.length) {
+        const rows = records.map(storeToDbRow);
+        const { error } = await supabaseClient.from(CLOUD_TABLE).insert(rows);
+        if (error) alert('全量同步云端失败：' + error.message);
+      }
+    }
+
+    function openCloudConfigModal() {
+      const cfg = getCloudConfig() || { url: '', key: '' };
+      document.getElementById('cfgSupabaseUrl').value = cfg.url;
+      document.getElementById('cfgSupabaseKey').value = cfg.key;
+      document.getElementById('cloudConfigModal').classList.remove('hidden');
+    }
+
+    function closeCloudConfigModal() {
+      document.getElementById('cloudConfigModal').classList.add('hidden');
+    }
+
+    async function saveCloudConfig() {
+      const url = document.getElementById('cfgSupabaseUrl').value.trim();
+      const key = document.getElementById('cfgSupabaseKey').value.trim();
+      if (!url || !key) {
+        alert('请同时填写 Supabase Project URL 和 Anon Key');
+        return;
+      }
+      localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify({ url, key }));
+      closeCloudConfigModal();
+      await loadStoresFromSource();
+      subscribeRealtimeCloud();
+      populateSelectOptions();
+      applyFilters();
+    }
+
+    async function seedCloudIfEmpty() {
+      if (!initSupabaseClient()) {
+        alert('请先填写并保存有效的 Supabase URL 和 Anon Key');
+        return;
+      }
+      const initial = JSON.parse(JSON.stringify(DEFAULT_STORES));
+      await syncUpsertStoresToCloud(initial);
+      await loadStoresFromSource();
+      populateSelectOptions();
+      applyFilters();
+      alert('已将内置 89 家门店数据推送至 Supabase 云端！');
+    }
+
+    function populateSelectOptions() {
+      const deptSelect = document.getElementById('filterDept');
+      const currentDept = deptSelect.value;
+      const depts = [...new Set(allStores.map(s => s.dept).filter(Boolean))];
+      deptSelect.innerHTML = '<option value="">全部营业部</option>' + depts.map(d => `<option value="${d}">${d}</option>`).join('');
+      if (depts.includes(currentDept)) deptSelect.value = currentDept;
+
+      updateManagerOptions();
+    }
+
+    function onDeptChange() {
+      updateManagerOptions();
+      applyFilters();
+    }
+
+    function updateManagerOptions() {
+      const selectedDept = document.getElementById('filterDept').value;
+      const managerSelect = document.getElementById('filterManager');
+      const currentMgr = managerSelect.value;
+      const source = selectedDept ? allStores.filter(s => s.dept === selectedDept) : allStores;
+      const managers = [...new Set(source.map(s => s.manager).filter(Boolean))];
+      managerSelect.innerHTML = '<option value="">全部主管</option>' + managers.map(m => `<option value="${m}">${m}</option>`).join('');
+      if (managers.includes(currentMgr)) managerSelect.value = currentMgr;
+    }
+
+    function resetAllFilters() {
+      document.getElementById('filterKeyword').value = '';
+      document.getElementById('filterDept').value = '';
+      updateManagerOptions();
+      document.getElementById('filterManager').value = '';
+      document.getElementById('filterLocation').value = '';
+      document.getElementById('filterGrade').value = '';
+      document.getElementById('filterStatus').value = '';
+      applyFilters();
+    }
+
+    function applyFilters() {
+      const kw = document.getElementById('filterKeyword').value.trim().toLowerCase();
+      const dept = document.getElementById('filterDept').value;
+      const mgr = document.getElementById('filterManager').value;
+      const loc = document.getElementById('filterLocation').value;
+      const grade = document.getElementById('filterGrade').value;
+      const status = document.getElementById('filterStatus').value;
+
+      filteredStores = allStores.filter(s => {
+        if (kw) {
+          const match = (s.storeCode || '').toLowerCase().includes(kw) ||
+                        (s.storeName || '').toLowerCase().includes(kw) ||
+                        (s.parentCode || '').toLowerCase().includes(kw) ||
+                        (s.parentName || '').toLowerCase().includes(kw);
+          if (!match) return false;
+        }
+        if (dept && s.dept !== dept) return false;
+        if (mgr && s.manager !== mgr) return false;
+        if (loc && s.locationType !== loc) return false;
+        if (grade && s.grade !== grade) return false;
+        if (status === 'profit' && s.dailySales < s.breakevenDaily) return false;
+        if (status === 'loss' && s.dailySales >= s.breakevenDaily) return false;
+        if (status === 'highCost' && s.costRatio <= 0.5) return false;
+        if (status === 'renewYes' && s.renew !== '是') return false;
+        if (status === 'renewNo' && s.renew !== '否') return false;
+        if (status === 'imgPass' && s.imageCompliant !== '符合') return false;
+        if (status === 'imgFail' && s.imageCompliant === '符合') return false;
+        return true;
+      });
+
+      sortData();
+      updateKPIs();
+      updateCharts();
+      renderTable();
+    }
+
+    function sortBy(key) {
+      if (sortState.key === key) {
+        sortState.asc = !sortState.asc;
+      } else {
+        sortState.key = key;
+        sortState.asc = key === 'storeCode' || key === 'storeName' || key === 'endDate' ? true : false;
+      }
+      sortData();
+      renderTable();
+    }
+
+    function sortData() {
+      const { key, asc } = sortState;
+      filteredStores.sort((a, b) => {
+        let va = a[key], vb = b[key];
+        if (typeof va === 'string') return asc ? va.localeCompare(vb, 'zh-CN') : vb.localeCompare(va, 'zh-CN');
+        return asc ? (va - vb) : (vb - va);
+      });
+    }
+
+    function fmtMoney(num) {
+      if (Math.abs(num) >= 10000) {
+        return '¥' + (num / 10000).toFixed(2) + '万';
+      }
+      return '¥' + num.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+    }
+
+    function updateKPIs() {
+      const n = filteredStores.length;
+      const gradeA = filteredStores.filter(s => s.grade === 'A').length;
+      const gradeB = filteredStores.filter(s => s.grade === 'B').length;
+      const gradeC = filteredStores.filter(s => s.grade === 'C').length;
+
+      const totalSales = filteredStores.reduce((sum, s) => sum + s.totalSales, 0);
+      const totalCost = filteredStores.reduce((sum, s) => sum + s.totalCost, 0);
+      const totalRent = filteredStores.reduce((sum, s) => sum + s.rent, 0);
+      const avgDaily = n ? filteredStores.reduce((sum, s) => sum + s.dailySales, 0) / n : 0;
+      const overallRatio = totalSales > 0 ? (totalCost / totalSales) * 100 : 0;
+      const rentShare = totalCost > 0 ? (totalRent / totalCost) * 100 : 0;
+      const highCostCount = filteredStores.filter(s => s.costRatio > 0.5).length;
+      const profitCount = filteredStores.filter(s => s.dailySales >= s.breakevenDaily).length;
+      const profitRate = n ? (profitCount / n) * 100 : 0;
+      const renewCount = filteredStores.filter(s => s.renew === '是').length;
+
+      document.getElementById('kpiStoreCount').textContent = `${n} 家`;
+      document.getElementById('kpiGradeDist').textContent = `A级: ${gradeA} · B级: ${gradeB} · C级: ${gradeC}`;
+      document.getElementById('kpiTotalSales').textContent = fmtMoney(totalSales);
+      document.getElementById('kpiAvgDailySales').textContent = `单店平均日销：¥${Math.round(avgDaily).toLocaleString()}`;
+      document.getElementById('kpiTotalCost').textContent = fmtMoney(totalCost);
+      document.getElementById('kpiRentShare').textContent = `其中租金占比：${rentShare.toFixed(1)}%`;
+      document.getElementById('kpiOverallRatio').textContent = `${overallRatio.toFixed(1)}%`;
+      document.getElementById('kpiHighCostCount').textContent = `高费率(>50%)门店：${highCostCount} 家`;
+      document.getElementById('kpiProfitRate').textContent = `${profitRate.toFixed(1)}%`;
+      document.getElementById('kpiRenewCount').textContent = `计划续签：${renewCount} 家 (${profitCount}/${n}家达盈利线)`;
+    }
+
+    function updateCharts() {
+      // 1. Expense Breakdown Doughnut
+      const sumRent = filteredStores.reduce((a, b) => a + b.rent, 0);
+      const sumShelf = filteredStores.reduce((a, b) => a + b.shelfRent, 0);
+      const sumLabor = filteredStores.reduce((a, b) => a + b.labor, 0);
+      const sumUtil = filteredStores.reduce((a, b) => a + b.utilities, 0);
+      const sumPrint = filteredStores.reduce((a, b) => a + b.printing, 0);
+      const sumComm = filteredStores.reduce((a, b) => a + b.commission, 0);
+
+      if (chartExpenseInst) chartExpenseInst.destroy();
+      chartExpenseInst = new Chart(document.getElementById('chartExpense'), {
+        type: 'doughnut',
+        data: {
+          labels: ['本期租金', '人工基础工资', '货架租赁', '物业水电', '喷绘费用', '本期扣点'],
+          datasets: [{
+            data: [sumRent, sumLabor, sumShelf, sumUtil, sumPrint, sumComm].map(v => Math.round(v)),
+            backgroundColor: ['#2563eb', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'right', labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const val = ctx.parsed;
+                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                  const pct = total ? ((val / total) * 100).toFixed(1) : 0;
+                  return ` ${ctx.label}: ¥${val.toLocaleString()} (${pct}%)`;
+                }
+              }
+            }
+          }
+        }
+      });
+
+      // 2. Manager Performance Bar + Line
+      const mgrMap = {};
+      filteredStores.forEach(s => {
+        if (!mgrMap[s.manager]) mgrMap[s.manager] = { sales: 0, cost: 0, count: 0 };
+        mgrMap[s.manager].sales += s.totalSales;
+        mgrMap[s.manager].cost += s.totalCost;
+        mgrMap[s.manager].count += 1;
+      });
+      const mgrEntries = Object.entries(mgrMap).sort((a, b) => b[1].sales - a[1].sales);
+      const mgrLabels = mgrEntries.map(e => `${e[0]}(${e[1].count}店)`);
+      const mgrSalesData = mgrEntries.map(e => +(e[1].sales / 10000).toFixed(2));
+      const mgrRatioData = mgrEntries.map(e => e[1].sales > 0 ? +((e[1].cost / e[1].sales) * 100).toFixed(1) : 0);
+
+      if (chartManagerInst) chartManagerInst.destroy();
+      chartManagerInst = new Chart(document.getElementById('chartManager'), {
+        type: 'bar',
+        data: {
+          labels: mgrLabels,
+          datasets: [
+            {
+              label: '累计销售(万元)',
+              data: mgrSalesData,
+              backgroundColor: 'rgba(37, 99, 235, 0.8)',
+              borderRadius: 4,
+              yAxisID: 'y'
+            },
+            {
+              label: '综合费用占比(%)',
+              data: mgrRatioData,
+              type: 'line',
+              borderColor: '#f59e0b',
+              backgroundColor: '#f59e0b',
+              tension: 0.3,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { font: { size: 10 } } },
+            y: { position: 'left', title: { display: true, text: '销售额(万)', font: { size: 10 } } },
+            y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: '费用占比(%)', font: { size: 10 } } }
+          }
+        }
+      });
+
+      // 3. Scatter Plot
+      const gradeColors = { A: '#10b981', B: '#3b82f6', C: '#f43f5e' };
+      const scatterDatasets = ['A', 'B', 'C'].map(g => ({
+        label: `${g}级门店`,
+        data: filteredStores.filter(s => s.grade === g).map(s => ({
+          x: s.dailySales,
+          y: +(s.costRatio * 100).toFixed(1),
+          storeName: s.storeName,
+          storeCode: s.storeCode
+        })),
+        backgroundColor: gradeColors[g],
+        pointRadius: 5,
+        pointHoverRadius: 7
+      }));
+
+      if (chartScatterInst) chartScatterInst.destroy();
+      chartScatterInst = new Chart(document.getElementById('chartScatter'), {
+        type: 'scatter',
+        data: { datasets: scatterDatasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { boxWidth: 10, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const pt = ctx.raw;
+                  return `${pt.storeName} (${pt.storeCode}): 日均¥${pt.x} | 费率${pt.y}%`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { title: { display: true, text: '日均销售 (元)', font: { size: 11 } } },
+            y: { title: { display: true, text: '费用占比 (%)', font: { size: 11 } } }
+          }
+        }
+      });
+
+      // 4. Expiration Month Bar Chart
+      const monthMap = {};
+      filteredStores.forEach(s => {
+        const ym = (s.endDate || '未知').slice(0, 7);
+        if (!monthMap[ym]) monthMap[ym] = { yes: 0, no: 0 };
+        if (s.renew === '是') monthMap[ym].yes += 1;
+        else monthMap[ym].no += 1;
+      });
+      const months = Object.keys(monthMap).sort();
+
+      if (chartTimelineInst) chartTimelineInst.destroy();
+      chartTimelineInst = new Chart(document.getElementById('chartTimeline'), {
+        type: 'bar',
+        data: {
+          labels: months,
+          datasets: [
+            { label: '计划续签 (是)', data: months.map(m => monthMap[m].yes), backgroundColor: '#10b981', borderRadius: 4 },
+            { label: '暂不续签 (否)', data: months.map(m => monthMap[m].no), backgroundColor: '#94a3b8', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: {
+            x: { stacked: true, title: { display: true, text: '本期结束月份', font: { size: 11 } } },
+            y: { stacked: true, beginAtZero: true, ticks: { stepSize: 5 }, title: { display: true, text: '到期门店数', font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('tableBody');
+      document.getElementById('tableCountBadge').textContent = `共 ${filteredStores.length} 条`;
+
+      updateSelectionUI();
+      if (filteredStores.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="17" class="py-12 text-center text-slate-400">未找到符合条件的快闪店记录，请尝试放宽筛选条件</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filteredStores.map(s => {
+        const isHighCost = s.costRatio > 0.5;
+        const isProfit = s.dailySales >= s.breakevenDaily;
+        const gradeBadge = s.grade === 'A'
+          ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+          : s.grade === 'B'
+          ? 'bg-blue-100 text-blue-700 border-blue-200'
+          : 'bg-rose-100 text-rose-700 border-rose-200';
+
+        const isChecked = selectedCodes.has(s.storeCode);
+        const rowBg = isChecked ? 'bg-blue-50/80' : (isHighCost ? 'bg-rose-50/30' : 'bg-white');
+        return `
+          <tr class="hover:bg-blue-50/50 transition cursor-pointer ${rowBg}" onclick="openDetailModal('${s.storeCode}')">
+            <td class="py-2.5 px-3 sticky-col-check text-center border-r border-slate-100 admin-col ${isAdmin ? '' : 'hidden'}" onclick="event.stopPropagation()">
+              <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleRowSelect('${s.storeCode}', this.checked)" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+            </td>
+            <td class="py-2.5 px-3 font-mono font-semibold text-blue-600 sticky-col-1 border-r border-slate-100">${s.storeCode}</td>
+            <td class="py-2.5 px-3 font-medium text-slate-800 sticky-col-2 border-r border-slate-100 max-w-[210px] truncate" title="${s.storeName}">${s.storeName}</td>
+            <td class="py-2.5 px-3 text-slate-600">${s.dept}</td>
+            <td class="py-2.5 px-3 text-slate-700 font-medium">${s.manager}</td>
+            <td class="py-2.5 px-3"><span class="px-1.5 py-0.5 rounded text-xs ${s.locationType === '场内' ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-700'}">${s.locationType}</span></td>
+            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded border text-xs font-bold ${gradeBadge}">${s.grade}</span></td>
+            <td class="py-2.5 px-3 text-slate-600 font-mono text-xs">${s.endDate}</td>
+            <td class="py-2.5 px-3 text-right text-slate-600">${s.days}天</td>
+            <td class="py-2.5 px-3 text-right font-semibold ${isProfit ? 'text-emerald-600' : 'text-slate-700'}">¥${s.dailySales.toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right text-slate-500">¥${s.breakevenDaily.toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right font-medium text-slate-800">¥${Math.round(s.totalSales).toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right text-slate-700">¥${Math.round(s.totalCost).toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right font-bold ${isHighCost ? 'text-rose-600' : 'text-slate-700'}">${(s.costRatio * 100).toFixed(1)}%</td>
+            <td class="py-2.5 px-3 text-center">
+              <span class="px-2 py-0.5 rounded-full text-xs font-medium ${s.renew === '是' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${s.renew}</span>
+            </td>
+            <td class="py-2.5 px-3 text-center">
+              ${s.imageCompliant === '符合'
+                ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">符合${(s.photos && s.photos.length) ? ` · ${s.photos.length}图` : ''}</span>`
+                : s.imageCompliant === '不符合'
+                ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-700">不符合${(s.photos && s.photos.length) ? ` · ${s.photos.length}图` : ''}</span>`
+                : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500">待验收${(s.photos && s.photos.length) ? ` · ${s.photos.length}图` : ''}</span>`
+              }
+            </td>
+            <td class="py-2.5 px-3 text-center admin-col ${isAdmin ? '' : 'hidden'}" onclick="event.stopPropagation()">
+              <button onclick="openEditModal('${s.storeCode}')" class="text-blue-600 hover:underline mr-2">编辑</button>
+              <button onclick="deleteStore('${s.storeCode}')" class="text-rose-600 hover:underline">删除</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // Detail Drawer
+    function openDetailModal(storeCode) {
+      const s = allStores.find(item => item.storeCode === storeCode);
+      if (!s) return;
+      const isProfit = s.dailySales >= s.breakevenDaily;
+      const diff = (s.dailySales - s.breakevenDaily).toFixed(0);
+
+      const expenses = [
+        { label: '本期租金', val: s.rent, color: 'bg-blue-500' },
+        { label: '人工基础工资', val: s.labor, color: 'bg-sky-500' },
+        { label: '货架租赁费', val: s.shelfRent, color: 'bg-emerald-500' },
+        { label: '物业水电费', val: s.utilities, color: 'bg-amber-500' },
+        { label: '本期喷绘费', val: s.printing, color: 'bg-purple-500' },
+        { label: '本期扣点', val: s.commission, color: 'bg-rose-500' },
+      ];
+      const maxExp = Math.max(...expenses.map(e => e.val), 1);
+
+      document.getElementById('detailContent').innerHTML = `
+        <div class="space-y-5">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 bg-blue-600 text-white font-mono text-xs font-bold rounded">${s.storeCode}</span>
+              <span class="px-2 py-0.5 bg-slate-100 text-slate-700 text-xs rounded">${s.dept} · ${s.manager}</span>
+              <span class="px-2 py-0.5 bg-amber-100 text-amber-800 text-xs font-bold rounded">${s.grade}级</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-900 mt-2">${s.storeName}</h2>
+            <p class="text-xs text-slate-500 mt-0.5">所属母店：${s.parentName}（${s.parentCode}） · ${s.locationType}</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs">
+            <div>
+              <span class="text-slate-400 block">本期销售总额</span>
+              <span class="text-base font-bold text-slate-800">¥${s.totalSales.toLocaleString()}</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block">本期总费用 / 占比</span>
+              <span class="text-base font-bold ${s.costRatio > 0.5 ? 'text-rose-600' : 'text-slate-800'}">¥${s.totalCost.toLocaleString()} (${(s.costRatio*100).toFixed(1)}%)</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block">实际日均 vs 盈利线</span>
+              <span class="font-bold ${isProfit ? 'text-emerald-600' : 'text-rose-600'}">¥${s.dailySales} / ¥${s.breakevenDaily} (${isProfit ? '+' : ''}${diff})</span>
+            </div>
+            <div>
+              <span class="text-slate-400 block">经营周期 (${s.days}天)</span>
+              <span class="font-medium text-slate-700">${s.startDate} 至 ${s.endDate}</span>
+            </div>
+          </div>
+
+          <div>
+            <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3">各项费用明细拆解</h4>
+            <div class="space-y-2.5">
+              ${expenses.map(e => `
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-600">${e.label}</span>
+                    <span class="font-semibold text-slate-800">¥${e.val.toLocaleString()}</span>
+                  </div>
+                  <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                    <div class="${e.color} h-2 rounded-full" style="width: ${(e.val / maxExp) * 100}%"></div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between bg-blue-50/70 p-3 rounded-lg text-xs border border-blue-100">
+            <span>付款方式：<strong>${s.paymentType}</strong></span>
+            <span>续签意向：<strong>${s.renew === '是' ? '计划续签' : '暂不续签'}</strong></span>
+          </div>
+
+          <!-- Image Compliance & Store Photos Section -->
+          <div class="border-t border-slate-200 pt-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider">陈列形象验收与现场照片</h4>
+              <span class="text-[11px] text-slate-400">自动压缩保存至本地</span>
+            </div>
+
+            <!-- Compliance Status Toggle -->
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-slate-700">符合形象要求：</span>
+              <div class="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                <button type="button" onclick="updateStoreCompliance('${s.storeCode}', '符合')"
+                  class="px-2.5 py-1 rounded-md font-medium transition ${s.imageCompliant === '符合' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                  ✓ 符合
+                </button>
+                <button type="button" onclick="updateStoreCompliance('${s.storeCode}', '不符合')"
+                  class="px-2.5 py-1 rounded-md font-medium transition ${s.imageCompliant === '不符合' ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                  ✕ 不符合
+                </button>
+                <button type="button" onclick="updateStoreCompliance('${s.storeCode}', '待验收')"
+                  class="px-2.5 py-1 rounded-md font-medium transition ${(!s.imageCompliant || s.imageCompliant === '待验收') ? 'bg-slate-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+                  待验收
+                </button>
+              </div>
+            </div>
+
+            <!-- Photo Upload & Gallery -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-slate-600">现场/陈列照片（已上传 ${(s.photos || []).length} 张，最多 6 张）</span>
+                <label class="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg cursor-pointer transition">
+                  <span>+ 添加照片</span>
+                  <input type="file" accept="image/*" multiple class="hidden" onchange="handleStorePhotoUpload('${s.storeCode}', event)" />
+                </label>
+              </div>
+
+              ${(s.photos && s.photos.length > 0) ? `
+                <div class="grid grid-cols-3 gap-2 pt-1">
+                  ${s.photos.map((photo, idx) => `
+                    <div class="relative group rounded-lg overflow-hidden border border-slate-200 aspect-square bg-slate-100">
+                      <img src="${photo.dataUrl}" alt="${photo.name || '门店照片'}" onclick="openPhotoLightbox('${s.storeCode}', ${idx})"
+                        class="w-full h-full object-cover cursor-zoom-in hover:scale-105 transition duration-200" />
+                      <button type="button" onclick="removeStorePhoto('${s.storeCode}', ${idx})" title="删除此照片"
+                        class="absolute top-1 right-1 bg-slate-900/75 hover:bg-rose-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition">
+                        ×
+                      </button>
+                      <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/60 to-transparent px-1.5 py-0.5 text-[10px] text-white truncate">
+                        ${photo.date || ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="border border-dashed border-slate-300 rounded-xl py-5 text-center text-xs text-slate-400 bg-slate-50/50">
+                  暂无门店照片，点击右上角“+ 添加照片”上传门头、陈列或现场实拍图
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const editBtn = document.getElementById('detailEditBtn');
+      if (isAdmin) {
+        editBtn.classList.remove('hidden');
+        editBtn.onclick = () => { closeDetailModal(); openEditModal(storeCode); };
+      } else {
+        editBtn.classList.add('hidden');
+      }
+
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function closeDetailModal() {
+      document.getElementById('detailModal').classList.add('hidden');
+    }
+
+    // Admin Auth
+    function openLoginModal() {
+      document.getElementById('loginError').classList.add('hidden');
+      document.getElementById('adminPasswordInput').value = '';
+      document.getElementById('loginModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('adminPasswordInput').focus(), 50);
+    }
+
+    function closeLoginModal() {
+      document.getElementById('loginModal').classList.add('hidden');
+    }
+
+    function verifyAdminLogin() {
+      const pwd = document.getElementById('adminPasswordInput').value;
+      if (pwd === 'admin123') {
+        isAdmin = true;
+        closeLoginModal();
+        document.body.classList.add('admin-mode');
+        document.getElementById('btnAdminLogin').classList.add('hidden');
+        document.getElementById('adminActiveBar').classList.remove('hidden');
+        document.getElementById('adminSelectionBar').classList.remove('hidden');
+        document.querySelectorAll('.admin-col').forEach(el => el.classList.remove('hidden'));
+        updateSelectionUI();
+      } else {
+        document.getElementById('loginError').classList.remove('hidden');
+      }
+    }
+
+    function logoutAdmin() {
+      isAdmin = false;
+      selectedCodes.clear();
+      document.body.classList.remove('admin-mode');
+      document.getElementById('btnAdminLogin').classList.remove('hidden');
+      document.getElementById('adminActiveBar').classList.add('hidden');
+      document.getElementById('adminSelectionBar').classList.add('hidden');
+      document.querySelectorAll('.admin-col').forEach(el => el.classList.add('hidden'));
+      renderTable();
+    }
+
+    function toggleRowSelect(code, checked) {
+      if (checked) {
+        selectedCodes.add(code);
+      } else {
+        selectedCodes.delete(code);
+      }
+      updateSelectionUI();
+      renderTable();
+    }
+
+    function toggleSelectAll(checked) {
+      if (checked) {
+        filteredStores.forEach(s => selectedCodes.add(s.storeCode));
+      } else {
+        filteredStores.forEach(s => selectedCodes.delete(s.storeCode));
+      }
+      updateSelectionUI();
+      renderTable();
+    }
+
+    function selectAllFiltered() {
+      filteredStores.forEach(s => selectedCodes.add(s.storeCode));
+      updateSelectionUI();
+      renderTable();
+    }
+
+    function clearSelection() {
+      selectedCodes.clear();
+      updateSelectionUI();
+      renderTable();
+    }
+
+    function updateSelectionUI() {
+      const validSet = new Set(allStores.map(s => s.storeCode));
+      for (const code of Array.from(selectedCodes)) {
+        if (!validSet.has(code)) selectedCodes.delete(code);
+      }
+      const count = selectedCodes.size;
+      const countText = document.getElementById('selectedCountText');
+      if (countText) countText.textContent = count;
+
+      const btnBatch = document.getElementById('btnBatchDelete');
+      const labelBatch = document.getElementById('batchDeleteLabel');
+      if (btnBatch && labelBatch) {
+        btnBatch.disabled = count === 0;
+        labelBatch.textContent = count > 0 ? `批量删除 (${count})` : '批量删除';
+      }
+
+      const selectAllCb = document.getElementById('selectAllCheckbox');
+      if (selectAllCb) {
+        if (filteredStores.length === 0) {
+          selectAllCb.checked = false;
+          selectAllCb.indeterminate = false;
+        } else {
+          const selectedInFiltered = filteredStores.filter(s => selectedCodes.has(s.storeCode)).length;
+          selectAllCb.checked = selectedInFiltered === filteredStores.length;
+          selectAllCb.indeterminate = selectedInFiltered > 0 && selectedInFiltered < filteredStores.length;
+        }
+      }
+    }
+
+    async function batchDeleteSelected() {
+      const count = selectedCodes.size;
+      if (count === 0) return;
+      const sampleNames = allStores
+        .filter(s => selectedCodes.has(s.storeCode))
+        .slice(0, 5)
+        .map(s => `${s.storeCode}(${s.storeName})`)
+        .join('、');
+      const moreText = count > 5 ? ` 等共 ${count} 家门店` : '';
+      if (!confirm(`确定要批量删除选中的 ${count} 家快闪店记录吗？\n\n包括：${sampleNames}${moreText}\n\n此操作将同步更新图表与本地缓存。`)) return;
+
+      const codesToDelete = Array.from(selectedCodes);
+      allStores = allStores.filter(s => !selectedCodes.has(s.storeCode));
+      selectedCodes.clear();
+      await syncDeleteCodesFromCloud(codesToDelete);
+      saveToLocal();
+      populateSelectOptions();
+      applyFilters();
+    }
+
+    function resetDefaultData() {
+      if (!confirm('确定要清除本地缓存并恢复为初始 Excel（89家门店）的数据吗？')) return;
+      localStorage.removeItem(STORAGE_KEY);
+      allStores = JSON.parse(JSON.stringify(DEFAULT_STORES));
+      document.getElementById('dataTimestamp').textContent = '数据基准：已恢复初始台账（89家门店）';
+      populateSelectOptions();
+      applyFilters();
+    }
+
+    // Excel Import Logic
+    function openImportModal() {
+      pendingImportData = [];
+      document.getElementById('excelFileInput').value = '';
+      document.getElementById('importPreviewBox').classList.add('hidden');
+      document.getElementById('btnConfirmImport').disabled = true;
+      document.getElementById('importModal').classList.remove('hidden');
+    }
+
+    function closeImportModal() {
+      document.getElementById('importModal').classList.add('hidden');
+    }
+
+    function excelDateToStr(val) {
+      if (!val) return '';
+      if (typeof val === 'number') {
+        const date = new Date(Math.round((val - 25569) * 86400 * 1000));
+        return date.toISOString().slice(0, 10);
+      }
+      return String(val).slice(0, 10);
+    }
+
+    function handleExcelUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: 0 });
+
+        const parsed = [];
+        rows.forEach((r, idx) => {
+          // Normalize keys by removing newlines/spaces
+          const cleanRow = {};
+          Object.keys(r).forEach(k => {
+            cleanRow[k.replace(/\s+/g, '')] = r[k];
+          });
+
+          const code = String(cleanRow['子店代码'] || '').trim();
+          if (!code) return;
+
+          const days = Number(cleanRow['本期天数']) || 1;
+          const totalSales = Number(cleanRow['本期销售']) || 0;
+          const dailySales = Number(cleanRow['日均销售']) || +(totalSales / days).toFixed(2);
+          const totalCost = Number(cleanRow['本期总费用（有公式）'] || cleanRow['本期总费用']) || 0;
+          const costRatio = Number(cleanRow['费用占比']) || (totalSales > 0 ? +(totalCost / totalSales).toFixed(4) : 0);
+
+          parsed.push({
+            id: Number(cleanRow['序号']) || (idx + 1),
+            dept: String(cleanRow['营业部'] || '').trim(),
+            manager: String(cleanRow['营业主管'] || '').trim(),
+            parentCode: String(cleanRow['母店编码'] || '').trim(),
+            parentName: String(cleanRow['母店名称'] || '').trim(),
+            storeCode: code,
+            storeName: String(cleanRow['子店名称'] || '').trim(),
+            locationType: String(cleanRow['场内/场外'] || '场内').trim(),
+            startDate: excelDateToStr(cleanRow['本期开业日期']),
+            endDate: excelDateToStr(cleanRow['本期结束日期']),
+            days: days,
+            dailySales: +dailySales.toFixed(2),
+            totalSales: +totalSales.toFixed(2),
+            rent: Number(cleanRow['本期租金']) || 0,
+            commission: Number(cleanRow['本期扣点']) || 0,
+            utilities: Number(cleanRow['本期物业水电']) || 0,
+            shelfRent: Number(cleanRow['本期货架租赁']) || 0,
+            printing: Number(cleanRow['本期喷绘费用']) || 0,
+            labor: Number(cleanRow['本期人工费（只填基础工资）'] || cleanRow['本期人工费']) || 0,
+            totalCost: +totalCost.toFixed(2),
+            costRatio: +costRatio.toFixed(4),
+            breakevenDaily: Number(cleanRow['日均盈利销售金额']) || 0,
+            paymentType: String(cleanRow['一次性付款/逐月付款'] || '一次性付款').trim(),
+            renew: String(cleanRow['是否续签'] || '否').trim(),
+            grade: String(cleanRow['等级'] || 'B').trim()
+          });
+        });
+
+        pendingImportData = parsed;
+        const existingCodes = new Set(allStores.map(s => s.storeCode));
+        const updateCount = parsed.filter(p => existingCodes.has(p.storeCode)).length;
+        const newCount = parsed.length - updateCount;
+
+        const preview = document.getElementById('importPreviewBox');
+        preview.classList.remove('hidden');
+        preview.innerHTML = `
+          <div class="font-bold">文件解析成功：《${file.name}》</div>
+          <div>共识别有效快闪店 <strong>${parsed.length}</strong> 条（匹配已有子店 <strong>${updateCount}</strong> 条，新增子店 <strong>${newCount}</strong> 条）。</div>
+        `;
+        document.getElementById('btnConfirmImport').disabled = parsed.length === 0;
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function confirmExcelImport() {
+      if (!pendingImportData.length) return;
+      const mode = document.querySelector('input[name="importMode"]:checked').value;
+      if (mode === 'replace') {
+        allStores = pendingImportData;
+        await syncReplaceAllToCloud(allStores);
+      } else {
+        const map = new Map(allStores.map(s => [s.storeCode, s]));
+        const mergedItems = [];
+        pendingImportData.forEach(item => {
+          const prev = map.get(item.storeCode);
+          if (prev) {
+            item.imageCompliant = prev.imageCompliant || item.imageCompliant || '待验收';
+            item.photos = prev.photos || [];
+          }
+          map.set(item.storeCode, item);
+          mergedItems.push(item);
+        });
+        allStores = Array.from(map.values());
+        await syncUpsertStoresToCloud(mergedItems);
+      }
+      saveToLocal();
+      populateSelectOptions();
+      applyFilters();
+      closeImportModal();
+    }
+
+    // Export Filtered Excel
+    function exportFilteredExcel() {
+      const exportRows = filteredStores.map((s, idx) => ({
+        '序号': idx + 1,
+        '营业部': s.dept,
+        '营业主管': s.manager,
+        '母店编码': s.parentCode,
+        '母店名称': s.parentName,
+        '子店代码': s.storeCode,
+        '子店名称': s.storeName,
+        '场内/场外': s.locationType,
+        '本期开业日期': s.startDate,
+        '本期结束日期': s.endDate,
+        '本期天数': s.days,
+        '日均销售': s.dailySales,
+        '本期销售': s.totalSales,
+        '本期租金': s.rent,
+        '本期扣点': s.commission,
+        '本期物业水电': s.utilities,
+        '本期货架租赁': s.shelfRent,
+        '本期喷绘费用': s.printing,
+        '本期人工费（只填基础工资）': s.labor,
+        '本期总费用': s.totalCost,
+        '费用占比': +(s.costRatio * 100).toFixed(2) + '%',
+        '日均盈利销售金额': s.breakevenDaily,
+        '一次性付款/逐月付款': s.paymentType,
+        '是否续签': s.renew,
+        '等级': s.grade,
+        '符合形象要求': s.imageCompliant || '待验收',
+        '已传照片数': (s.photos || []).length
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '快闪店筛选结果');
+      XLSX.writeFile(wb, `北方市场二部快闪店查询导出_${new Date().toISOString().slice(0,10)}.xlsx`);
+    }
+
+    // Single Store Edit / Add / Delete
+    function openEditModal(storeCode) {
+      const isNew = !storeCode;
+      document.getElementById('editModalTitle').textContent = isNew ? '新增快闪店记录' : `编辑门店：${storeCode}`;
+      document.getElementById('editOriginalCode').value = storeCode || '';
+
+      if (isNew) {
+        document.getElementById('storeForm').reset();
+        document.getElementById('f_storeCode').disabled = false;
+      } else {
+        const s = allStores.find(item => item.storeCode === storeCode);
+        if (!s) return;
+        document.getElementById('f_storeCode').value = s.storeCode;
+        document.getElementById('f_storeCode').disabled = true;
+        document.getElementById('f_storeName').value = s.storeName;
+        document.getElementById('f_dept').value = s.dept;
+        document.getElementById('f_manager').value = s.manager;
+        document.getElementById('f_locationType').value = s.locationType;
+        document.getElementById('f_parentCode').value = s.parentCode;
+        document.getElementById('f_parentName').value = s.parentName;
+        document.getElementById('f_startDate').value = s.startDate;
+        document.getElementById('f_endDate').value = s.endDate;
+        document.getElementById('f_days').value = s.days;
+        document.getElementById('f_totalSales').value = s.totalSales;
+        document.getElementById('f_rent').value = s.rent;
+        document.getElementById('f_commission').value = s.commission;
+        document.getElementById('f_utilities').value = s.utilities;
+        document.getElementById('f_shelfRent').value = s.shelfRent;
+        document.getElementById('f_printing').value = s.printing;
+        document.getElementById('f_labor').value = s.labor;
+        document.getElementById('f_totalCost').value = s.totalCost;
+        document.getElementById('f_breakevenDaily').value = s.breakevenDaily;
+        document.getElementById('f_paymentType').value = s.paymentType;
+        document.getElementById('f_renew').value = s.renew;
+        document.getElementById('f_grade').value = s.grade;
+      }
+      document.getElementById('editModal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      document.getElementById('editModal').classList.add('hidden');
+    }
+
+    async function saveStoreForm(e) {
+      e.preventDefault();
+      const origCode = document.getElementById('editOriginalCode').value;
+      const code = document.getElementById('f_storeCode').value.trim();
+      const days = Number(document.getElementById('f_days').value) || 1;
+      const totalSales = Number(document.getElementById('f_totalSales').value) || 0;
+      const totalCost = Number(document.getElementById('f_totalCost').value) || 0;
+
+      const record = {
+        id: origCode ? (allStores.find(s => s.storeCode === origCode)?.id || allStores.length + 1) : allStores.length + 1,
+        storeCode: code,
+        storeName: document.getElementById('f_storeName').value.trim(),
+        dept: document.getElementById('f_dept').value.trim(),
+        manager: document.getElementById('f_manager').value.trim(),
+        locationType: document.getElementById('f_locationType').value,
+        parentCode: document.getElementById('f_parentCode').value.trim(),
+        parentName: document.getElementById('f_parentName').value.trim(),
+        startDate: document.getElementById('f_startDate').value,
+        endDate: document.getElementById('f_endDate').value,
+        days: days,
+        dailySales: +(totalSales / days).toFixed(2),
+        totalSales: totalSales,
+        rent: Number(document.getElementById('f_rent').value) || 0,
+        commission: Number(document.getElementById('f_commission').value) || 0,
+        utilities: Number(document.getElementById('f_utilities').value) || 0,
+        shelfRent: Number(document.getElementById('f_shelfRent').value) || 0,
+        printing: Number(document.getElementById('f_printing').value) || 0,
+        labor: Number(document.getElementById('f_labor').value) || 0,
+        totalCost: totalCost,
+        costRatio: totalSales > 0 ? +(totalCost / totalSales).toFixed(4) : 0,
+        breakevenDaily: Number(document.getElementById('f_breakevenDaily').value) || 0,
+        paymentType: document.getElementById('f_paymentType').value,
+        renew: document.getElementById('f_renew').value,
+        grade: document.getElementById('f_grade').value,
+        imageCompliant: origCode ? (allStores.find(s => s.storeCode === origCode)?.imageCompliant || '待验收') : '待验收',
+        photos: origCode ? (allStores.find(s => s.storeCode === origCode)?.photos || []) : []
+      };
+
+      if (origCode) {
+        const idx = allStores.findIndex(s => s.storeCode === origCode);
+        if (idx !== -1) allStores[idx] = record;
+      } else {
+        if (allStores.some(s => s.storeCode === code)) {
+          alert('该子店代码已存在，请更换子店代码或直接编辑原记录！');
+          return;
+        }
+        allStores.unshift(record);
+      }
+
+      await syncUpsertStoresToCloud([record]);
+      saveToLocal();
+      populateSelectOptions();
+      applyFilters();
+      closeEditModal();
+    }
+
+    async function deleteStore(code) {
+      if (!confirm(`确定要删除子店【${code}】的记录吗？`)) return;
+      allStores = allStores.filter(s => s.storeCode !== code);
+      selectedCodes.delete(code);
+      await syncDeleteCodesFromCloud([code]);
+      saveToLocal();
+      populateSelectOptions();
+      applyFilters();
+    }
+
+    // Update image compliance status directly in detail drawer
+    async function updateStoreCompliance(storeCode, status) {
+      const s = allStores.find(item => item.storeCode === storeCode);
+      if (!s) return;
+      s.imageCompliant = status;
+      await syncUpsertStoresToCloud([s]);
+      saveToLocal();
+      applyFilters();
+      openDetailModal(storeCode);
+    }
+
+    // Compress image via Canvas before saving to localStorage
+    function compressImageFile(file, maxWidth = 960, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxWidth) {
+              h = Math.round((h * maxWidth) / w);
+              w = maxWidth;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleStorePhotoUpload(storeCode, event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+      const s = allStores.find(item => item.storeCode === storeCode);
+      if (!s) return;
+      if (!s.photos) s.photos = [];
+
+      const remaining = 6 - s.photos.length;
+      if (remaining <= 0) {
+        alert('每家门店最多上传 6 张照片，请先删除旧照片后再添加。');
+        return;
+      }
+
+      const toProcess = files.slice(0, remaining);
+      const today = new Date().toISOString().slice(0, 10);
+
+      for (const file of toProcess) {
+        try {
+          const dataUrl = await compressImageFile(file);
+          s.photos.push({
+            name: file.name,
+            date: today,
+            dataUrl: dataUrl
+          });
+        } catch (err) {
+          console.error('图片处理失败:', err);
+        }
+      }
+
+      try {
+        await syncUpsertStoresToCloud([s]);
+        saveToLocal();
+      } catch (e) {
+        alert('本地浏览器存储空间已满，请删除部分旧照片后再试（正式接入云存储后无此限制）。');
+        s.photos.splice(-toProcess.length);
+        return;
+      }
+
+      renderTable();
+      openDetailModal(storeCode);
+    }
+
+    async function removeStorePhoto(storeCode, index) {
+      const s = allStores.find(item => item.storeCode === storeCode);
+      if (!s || !s.photos) return;
+      if (!confirm('确定要删除这张门店照片吗？')) return;
+      s.photos.splice(index, 1);
+      await syncUpsertStoresToCloud([s]);
+      saveToLocal();
+      renderTable();
+      openDetailModal(storeCode);
+    }
+
+    function openPhotoLightbox(storeCode, index) {
+      const s = allStores.find(item => item.storeCode === storeCode);
+      if (!s || !s.photos || !s.photos[index]) return;
+      const photo = s.photos[index];
+      document.getElementById('lightboxImg').src = photo.dataUrl;
+      document.getElementById('lightboxCaption').textContent = `${s.storeName} (${s.storeCode}) · ${photo.name || '现场照片'} · 上传于 ${photo.date || ''}`;
+      document.getElementById('photoLightbox').classList.remove('hidden');
+    }
+
+    function closePhotoLightbox() {
+      document.getElementById('photoLightbox').classList.add('hidden');
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
